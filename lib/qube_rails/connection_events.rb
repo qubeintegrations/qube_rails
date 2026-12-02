@@ -4,8 +4,8 @@ module QubeRails
   # A connection's own events, which QuBe Sync POSTs to the connection's webhook URL,
   # QUBE_WEBHOOK_URL/connections/<connection id>, set when onboarding makes it. The webhook job
   # applies each to the connection row (status, stall_reason, revision) and then hands it to
-  # your class (a subclass of this, named by config.connection_events), which sees the
-  # connection and its owner:
+  # config.connection_events: this class (the default, whose hooks log) or your subclass, which
+  # sees the connection and its owner:
   #   connection.connected        the Web Connector checked in: QuickBooks is connected
   #   connection.setup_cancelled  they chose "Cancel setup" on the setup page
   #   connection.stalled          requests are stuck; see stall_reason

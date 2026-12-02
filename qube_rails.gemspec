@@ -12,8 +12,8 @@ Gem::Specification.new do |spec|
                  "for QuickBooks Desktop"
   spec.description = "The code every Rails app's QuBe Sync integration shares: the webhook endpoint " \
                      "and its job, onboarding, the question routes and partial, and the Operation " \
-                     "and ConnectionEvents bases. Your app keeps its own operations, its connection " \
-                     "class and one initializer."
+                     "and ConnectionEvents bases. Your app keeps its own operations and one initializer " \
+                     "(and a ConnectionEvents subclass, when it reacts to a connection's events)."
   spec.license = "MIT"
 
   spec.required_ruby_version = ">= 3.3.0"

@@ -3,8 +3,8 @@
 module QubeRails
   # Connects a customer's QuickBooks Desktop. QuBe Sync hosts the setup and walks them through
   # the Web Connector, on the computer where QuickBooks is installed, and tells the connection
-  # how it went by webhook (QubeRails::ConnectionEvents, then your config.connection_events
-  # class): connection.connected, or connection.setup_cancelled.
+  # how it went by webhook (QubeRails::ConnectionEvents, or your config.connection_events
+  # subclass): connection.connected, or connection.setup_cancelled.
   #
   # An account can have any number of connections (a company file each), so each is its own row
   # (QubeRails::Connection), owned by the signed-in account (config.current_account). Behind

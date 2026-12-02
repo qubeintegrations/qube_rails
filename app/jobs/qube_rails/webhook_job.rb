@@ -3,8 +3,8 @@
 module QubeRails
   # Runs each verified QuBe Sync webhook on your ActiveJob queue (Sidekiq, Solid Queue,
   # delayed_job, whichever your app uses), on config.queue: a run's event goes to its operation,
-  # with its record (QubeRails::Operation#handle), and a connection's to your connection_events
-  # class (QubeRails.run). It's config.enqueue's
+  # with its record (QubeRails::Operation#handle), and a connection's to config.connection_events
+  # (the engine's own unless set; QubeRails.run). It's config.enqueue's
   # default; an app with another queue sets enqueue and calls QubeRails.run from its worker.
   #
   # QuBe Sync had its 2xx when the event was enqueued, so it won't send it again: a job that

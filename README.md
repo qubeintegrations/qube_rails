@@ -10,12 +10,16 @@ holds the part of an integration that's the same in every Rails app:
   through QuBe Sync's setup;
 - the webhook endpoint (verify the signature, find the row, enqueue) and its job (check the event
   is that run's or that connection's, apply it, call your handler);
+- the start route, a page's "Send to QuickBooks" button (`start_operation_path`);
 - the question routes (answer by choice, search a record field) and the question partial;
 - `QubeRails::Operation` and `QubeRails::ConnectionEvents`, the bases of your classes.
 
-Your app keeps its own code, which this gem never names: one initializer, an operation class per
-way it starts a workflow, and a class for a connection's events. Your own tables need no QuBe
-columns. Update the engine with `bundle update qube_rails`; your files stay as you wrote them.
+Your app keeps its own code, which this gem never names: one initializer and an operation class
+per way it starts a workflow. A class for a connection's events is optional: a
+`QubeRails::ConnectionEvents` subclass, named by `config.connection_events`, when your app reacts
+to them (`connected`, `setup_cancelled`, `stalled`, `resumed`, `company_file_changed`,
+`links_checked`, `disconnected`; [Connections](#connections)). Without one, the engine's own
+applies each event and logs. Your own tables need no QuBe columns. Update the engine with `bundle update qube_rails`; your files stay as you wrote them.
 
 Needs Ruby 3.3 or later and Rails 7.0 or later, and the [qube_sync](https://rubygems.org/gems/qube_sync)
 gem 0.5.0 or later, which it installs. Works on PostgreSQL, MySQL and SQLite.
@@ -36,7 +40,6 @@ bin/rails db:migrate
 The generator writes:
 
 - `config/initializers/qube_rails.rb`, every setting, commented;
-- `app/services/quickbooks_desktop/connection_events.rb`, your class for a connection's events;
 - the engine's migration (`bin/rails qube_rails:install:migrations`), which adds
   `qube_connections`, `qube_runs`, `qube_notifications` and `qube_quickbooks_records`;
 - `mount QubeRails::Engine => "/"` in `config/routes.rb`;
@@ -57,6 +60,7 @@ Relative to where the engine is mounted (`"/"` above):
 | `POST quickbooks/connections/:id/company_file` | "Use a different company file" for one of the signed-in account's connections: its webhook URL brought up to date, its links renewed (`POST /api/v2/connections/:id/onboarding-url`), and a redirect (303) to its `links.company_file`, QuBe Sync's page for switching it to another company file (its onboarding link if QuBe Sync gives none). A simulated connection, one QuBe Sync never answered, or another account's answers 404. |
 | `POST quickbooks/connections/:id/links/:link_id/confirm`, `.../reject` | One of the signed-in account's connections' links under review (found on the new company file under another name) settled from `qube_rails/review_links`: the same record (`Connection#confirm_link`) or not (`#reject_link`), then a redirect (303) back. One settled already (a second click, another tab) redirects back unchanged. Another account's connection, or a link on another connection, answers 404. |
 | `DELETE quickbooks/connections/:id` | Disconnects one of the signed-in account's connections: QuBe Sync deletes its connection (already gone counts), then the row goes, with its runs, requests and QuickBooks links. Refused while a run or request hasn't ended (the engine's own link checks aside: they go with it); another account's connection answers 404. Show its message with `render "qube_rails/error"`. |
+| `POST operations/:operation/:id` | `start_operation_path`: a page's "Send to QuickBooks" button. Starts that operation (a `config.operations` slug; any other, or a plain request's, answers 404) for the record its `find_for_start` finds, on the account's connected company file (or the one `connection_id` names), then redirects (303) back. Refusals go to `flash[:qube_rails_error]` ([Starting from a page](#starting-from-a-page)). Behind your sign-in and CSRF. |
 | `POST webhooks/qube/runs/:id` | A run's webhooks. |
 | `POST webhooks/qube/connections/:id` | A connection's webhooks. |
 | `POST webhooks/qube/requests/:id` | A plain request's webhooks ([Plain requests](#plain-requests)). |
@@ -103,13 +107,17 @@ connection on another company file. On the page that shows its QuickBooks status
 <%= render "qube_rails/manage_connection", connection: connection %>
 ```
 
-It shows "Set up QuickBooks again" (`connection_onboarding_path`) for any connection QuBe Sync has
+It shows the connection's state first, for every row: its `name` (or "QuickBooks Desktop"), its
+status ("Waiting for setup", "Connected", "Setup cancelled" or "Not syncing right now") and, while
+it's stalled, what to do for its `stall_reason`: turn on the QuickBooks computer and check the Web
+Connector runs (`not_checking_in`), or open QuickBooks with the company file
+(`quickbooks_unavailable`). Below that, "Set up QuickBooks again" (`connection_onboarding_path`) for any connection QuBe Sync has
 made (`Connection#set_up_again?`): set up, or not set up yet (`pending`, as it is right after "Use
 a different company file", or `setup_cancelled`), so a customer who leaves the setup halfway can
 go back to it. "Use a different company file" (`connection_company_file_path`) shows beside it
 only while the connection is connected or stalled (`Connection#set_up?`) and isn't simulated
-(`#company_file_switchable?`). Both have Turbo off. For a row QuBe Sync never made it shows
-nothing: offer Connect then. Both links carry the onboarding token and expire with it, so each button renews
+(`#company_file_switchable?`). Both have Turbo off. For a row QuBe Sync never made it shows the
+state and no buttons: offer Connect then. Both links carry the onboarding token and expire with it, so each button renews
 them when clicked rather than keeping one.
 
 ## Settings
@@ -119,15 +127,15 @@ In `config/initializers/qube_rails.rb`, the only place the engine reads your app
 ```ruby
 QubeRails.configure do |config|
   config.operations = { "create_invoice" => "QuickbooksDesktop::CreateInvoice" }
-  config.connection_events = "QuickbooksDesktop::ConnectionEvents"
   config.current_account = ->(controller) { controller.current_user.account }
+  # config.connection_events = "QuickbooksDesktop::ConnectionEvents" # to react to a connection's events
 end
 ```
 
 | Setting | What it is | Default |
 | --- | --- | --- |
 | `operations` | slug => operation class *name* (resolved when used, so code reloading works) | none: raises |
-| `connection_events` | your `QubeRails::ConnectionEvents` class's name | none: raises |
+| `connection_events` | your `QubeRails::ConnectionEvents` subclass's name, when your app reacts to a connection's events; a name that isn't a class raises on the first webhook | `"QubeRails::ConnectionEvents"`: applies each event and logs |
 | `current_account` | `->(controller) { account }`: the signed-in customer's account, which owns its connections. nil answers 401. | none: raises |
 | `authorize_question` | `->(controller, record, run) { true }` when the signed-in user may answer or search that run's question. The run carries its `operation` and its `connection` (whose `owner` connected it). Only `true` allows; anything else answers 404 (search: `[]` with 404), as for a missing run, and is logged. | allows only when `current_account` owns the run's connection (compared by type and id, so a nil or unsaved account never matches) |
 | `enqueue` | `->(delivery) { ... }`, handing `{ kind:, id:, body: }` (kind `"run"` or `"connection"`) to a queue | ActiveJob: `QubeRails::WebhookJob` on `queue` |
@@ -239,7 +247,8 @@ realtime from its page in the QuBe Sync dashboard. Its next event carries the ne
 
 Its own events (QUBE_WEBHOOK_URL/connections/<id>) update `status`, `stall_reason`, `connection_type` and `revision`
 when the event is for that connection (`qube_id`) and newer than the last one applied, under the
-row's lock. Then your class runs, with `connection` and `owner`.
+row's lock. Then `config.connection_events` runs, with `connection` and `owner`: the engine's own
+class, whose hooks log, or your subclass.
 
 An event can come before the row has its `qube_id`: a simulated connection sends
 `connection.connected` as it's made, before `create_connection` has answered. Such an event finds
@@ -488,6 +497,9 @@ build that work again from your records after `connection.connected`, never rese
 A connection set up again is `pending`, so Connect sends it back through setup rather than making
 another.
 
+To react to these events, subclass `QubeRails::ConnectionEvents` and name it in
+`config.connection_events`. Each hook you leave out logs, as the engine's own class does:
+
 ```ruby
 module QuickbooksDesktop
   class ConnectionEvents < QubeRails::ConnectionEvents
@@ -668,6 +680,51 @@ purged 60 days after they end. `retry_start!` returns a run that already has its
 as it is, and refuses one that `failed`; one that's `realtime_required` it sends again, unless its
 connection's row still says `standard` (it raises `RealtimeRequired` without calling QuBe Sync). (The gem's client also resends a start that got no
 answer twice itself, within 60 seconds, with the same key.)
+
+### Starting from a page
+
+The engine's start route needs no controller of yours. Give the operation `find_for_start`, and
+`adds_to_quickbooks` if it adds its record:
+
+```ruby
+class CreateInvoice < QubeRails::Operation
+  SLUG = "create_invoice"
+  adds_to_quickbooks # refuse a start once the invoice is in QuickBooks on that company file
+
+  # The id comes from the URL: find it through the signed-in account.
+  def self.find_for_start(controller, id)
+    controller.current_user.account.invoices.find(id)
+  end
+end
+```
+
+```erb
+<%= render "qube_rails/error" %>
+<%= button_to "Send to QuickBooks", qube_rails.start_operation_path(operation: "create_invoice", id: @invoice) %>
+```
+
+`POST operations/:operation/:id` (`start_operation_path`) does this:
+
+1. It looks the slug up in `config.operations` only, never as a constant; an unknown slug, or a
+   plain request's, answers 404.
+2. It finds the record with `find_for_start(controller, id)`. The base raises
+   `NotImplementedError`, so an operation without one never starts from a URL (`find_record` is
+   never used for this).
+3. It picks the connection among the signed-in account's (`current_account`) only: its one
+   connected company file, or the connected one `connection_id` names. With none connected, it
+   says to connect first. With several, and no `connection_id`, it asks which.
+4. For an `adds_to_quickbooks` operation, it refuses a record already in QuickBooks on that
+   connection (`sync_status(...).in_quickbooks?`).
+5. It calls `start`, so a second click gets the same run back, and redirects (303) back to the
+   page (fallback `/`).
+
+Each refusal is a message in `flash[:qube_rails_error]`, which `qube_rails/error` (or any of the
+engine's partials) shows once. That covers no connection or several, already added,
+`MissingReference`, `RealtimeRequired`, `LinkBeingChecked`, `LinkNeedsReview`,
+`OldFileWorkPending`, a 4xx from QuBe Sync, and no answer. The wording is I18n's
+`qube_rails.start.*`. A 5xx QuBe Sync answers is raised. A start that got no answer stays
+`starting`, and the run status partial's retry sends it again. An app's own controllers keep
+working; this route is extra.
 
 A `QubeRails::Run` keeps `operation`, `record`, `connection`, `reference`, `revision`, `state`,
 `outcome`, `error`, `cancel_reason`, `ended_at`, and the open `question` and its `links`. Each event is applied under the run row's
@@ -1073,7 +1130,7 @@ operation:` and `render "qube_rails/run_status", record:, operation:` don't chan
 | `qube_rails/question/rows/_segmented` | `field` | a short enum as a segmented control (radios posted as `field.input_name`) |
 | `qube_rails/run_status/_status` | `run_status` | the error, then the status: summary, detail, buttons |
 | `qube_rails/run_status/_summary`, `_detail`, `_stall`, `_retry`, `_redeliver` | `run_status` | each part (`_stall` while its connection is stalled) |
-| `qube_rails/_manage_connection` | `connection` | a connection's "Set up QuickBooks again" (once QuBe Sync has made it) and, while it's set up, "Use a different company file" buttons |
+| `qube_rails/_manage_connection` | `connection` | a connection's name and status, what to do while it's stalled (by `stall_reason`), then its "Set up QuickBooks again" (once QuBe Sync has made it) and, while it's set up, "Use a different company file" buttons |
 | `qube_rails/_review_links` | `connection`, `label` (optional) | a connection's links under review, each with "Same record" and "Not the same" buttons; nothing when there are none |
 | `qube_rails/_error` | `message`, `id` (optional) | a one-shot error; without `message:`, `flash[:qube_rails_error]` |
 
@@ -1273,7 +1330,9 @@ chosen `value` in a hidden input named `name`.
 layout, so your CSS and `ui_classes` apply: the run status (not sent, starting, an unconfirmed start
 with its retry button, running, waiting on a stalled connection (QuickBooks not checking in, or
 closed), waiting for an answer, looking stuck with its redeliver button, in
-QuickBooks, done, failed with its detail, cancelled), the one-shot error, and a question of each
+QuickBooks, done, failed with its detail, cancelled), the one-shot error, `manage_connection` for a
+connection in each status (one QuBe Sync hasn't made yet, waiting for setup, connected, setup
+cancelled) and each stall reason (not checking in, QuickBooks closed), and a question of each
 kind (a near match, a missing account, more than one match, a fixed list, number and yes/no fields, a
 name clash, a lost answer, a missing customer, records not in QuickBooks yet, and a refused answer). Each screen is a section with
 the screen on a flat canvas, with a note and its "Override files" (the partials to override for it, each with a
@@ -1336,6 +1395,24 @@ en:
 | `errors.question_changed` | This question changed after the page loaded, so your answer wasn't sent. The page now shows the latest. | an answer to a changed question |
 | `errors.question_moved_on` | This question was already answered or has changed, so your answer wasn't sent. If QuickBooks needs anything else, it will ask here. | an answer QuBe Sync says came too late (409, or a 400 such as `not_awaiting_input`) |
 | `errors.answer_refused`, `errors.answer_refused_with` | That answer couldn't be used. Check it and try again.; That answer couldn't be used: %{detail} | an answer QuBe Sync refused (422) |
+| `start.no_connection` | Connect QuickBooks Desktop first, on your account's page. | the start route, with no connected company file |
+| `start.several` | Pick the company file: this account has more than one connected. | the start route, with several and no `connection_id` (or one that isn't the account's connected one) |
+| `start.already_added` | It's already in QuickBooks on this company file. | an `adds_to_quickbooks` operation's record already linked |
+| `start.missing_reference` | It can't be sent yet: %{reason}. | `MissingReference` (`%{reason}`: its message) |
+| `start.realtime_required` | This company file's connection needs an upgrade to realtime before this can be sent. | `RealtimeRequired` |
+| `start.being_checked` | It's being matched to the new company file. Try again in a minute. | `LinkBeingChecked` |
+| `start.needs_review` | The new company file has it under another name. Confirm the match on your account's page first. | `LinkNeedsReview` |
+| `start.old_work` | Its last send to the previous company file is still being settled. Try again in a minute. | `OldFileWorkPending` |
+| `start.refused` | QuickBooks' sync service couldn't take it (%{status}). Check its details and try again. | a 4xx from QuBe Sync |
+| `start.no_answer` | Couldn't reach QuickBooks' sync service just now. If it isn't confirmed in a minute, try sending it again here. | no answer |
+| `connection.unnamed` | QuickBooks Desktop | `qube_rails/manage_connection`'s name for a connection without one |
+| `connection.status.pending` | Waiting for setup | its status: not set up yet, or set up again after a company file change |
+| `connection.status.connected` | Connected | its status |
+| `connection.status.setup_cancelled` | Setup cancelled | its status |
+| `connection.status.stalled` | Not syncing right now | its status while stalled |
+| `connection.stall.not_checking_in` | Turn on the computer with QuickBooks, and check the Web Connector is running. | what to do when the Web Connector isn't calling in |
+| `connection.stall.quickbooks_unavailable` | Open the company file in QuickBooks on that computer. | what to do when QuickBooks is closed |
+| `connection.stall.other` | Check the computer with QuickBooks and its Web Connector. | any other stall reason |
 | `connection.set_up_again` | Set up QuickBooks again | `qube_rails/manage_connection`'s button to its setup |
 | `connection.use_different_company_file` | Use a different company file | `qube_rails/manage_connection`'s button to switch its company file |
 | `connection.review_links.intro` | This company file has these records under other names. Check whether each is still the same record. | above `qube_rails/review_links`' list |
@@ -1399,6 +1476,11 @@ gain `run` and `connection`), move `account_id`, `authorize_question!` and
 `QubeSync` module and routes in favour of the mount line. Copy each account's connection into
 `qube_connections` (its owner, `qube_id` and status) and drop the `qube_*` columns from your
 tables once nothing reads them.
+
+From qube_rails 0.3.x: `bundle update qube_rails`; no migration. Your `connection_events` class
+and its config line keep working. Without hooks of your own, you can delete both. If your page
+writes the connection's status or stall advice beside `manage_connection`, drop it: the partial
+shows them now.
 
 From qube_rails 0.2.1: `bundle update qube_rails`, then `bin/rails qube_rails:install:migrations`
 and `bin/rails db:migrate` before the new version serves any traffic or runs any job. The

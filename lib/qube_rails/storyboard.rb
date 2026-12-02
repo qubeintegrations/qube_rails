@@ -4,9 +4,10 @@ require "json"
 
 module QubeRails
   # Every screen the engine's partials show, from sample data, for GET qube/storyboard: the run
-  # status in each state, the one-shot error, and a question of each kind (lib/qube_rails/
-  # storyboard/*.json, prompts shaped as QuBe Sync sends them). Nothing is read from or written
-  # to QuBe Sync or the database: runs are built, never saved.
+  # status in each state, the one-shot error, a connection in each status and stall, and a
+  # question of each kind (lib/qube_rails/storyboard/*.json, prompts shaped as QuBe Sync sends
+  # them). Nothing is read from or written to QuBe Sync or the database: runs and connections are
+  # built, never saved.
   module Storyboard
     DIR = File.expand_path("storyboard", __dir__)
 
@@ -53,6 +54,24 @@ module QubeRails
        "Cancelled by your app, with its reason."]
     ].freeze
 
+    # key, title, the connection's attributes, note: manage_connection for each status and stall reason.
+    CONNECTIONS = [
+      ["connection_not_made", "Connection: not made yet", { status: "pending" },
+       "A row QuBe Sync hasn't made yet (no qube_id): its state, under the fallback name, and no buttons."],
+      ["connection_pending", "Connection: waiting for setup", { status: "pending", qube_id: "conn-sample" },
+       "Made, and its setup not finished (or set up again after a company file change): Set up QuickBooks again."],
+      ["connection_connected", "Connection: connected", { status: "connected", qube_id: "conn-sample" },
+       "Connected: both buttons."],
+      ["connection_setup_cancelled", "Connection: setup cancelled", { status: "setup_cancelled", qube_id: "conn-sample" },
+       "They chose Cancel setup: Set up QuickBooks again."],
+      ["connection_stalled_not_checking_in", "Connection: stalled, not checking in",
+       { status: "stalled", stall_reason: "not_checking_in", qube_id: "conn-sample" },
+       "Stalled as not_checking_in: the Web Connector hasn't called in."],
+      ["connection_stalled_quickbooks_unavailable", "Connection: stalled, QuickBooks closed",
+       { status: "stalled", stall_reason: "quickbooks_unavailable", qube_id: "conn-sample" },
+       "Stalled as quickbooks_unavailable: the Web Connector calls in but can't open the company file."]
+    ].freeze
+
     # Stands in for the engine's routes: every form posts to the storyboard's no-op answer.
     class Urls
       def initialize(answer_path)
@@ -70,15 +89,28 @@ module QubeRails
       def redeliver_path(_run)
         @answer_path
       end
+
+      def connection_onboarding_path(_connection)
+        @answer_path
+      end
+
+      def connection_company_file_path(_connection)
+        @answer_path
+      end
     end
 
     class << self
       def screens
-        run_status_screens + [error_screen] + QUESTIONS.map { |key| question_screen(key) }
+        run_status_screens + [error_screen] + connection_screens + QUESTIONS.map { |key| question_screen(key) }
       end
 
       def find(key)
         screens.find { |screen| screen.key == key.to_s }
+      end
+
+      # A connection built from the screen's sample, never saved.
+      def connection(screen)
+        Connection.new(screen.sample.merge(name: screen.sample[:qube_id] ? "Riverbend Books" : nil))
       end
 
       def run_status_view(screen, urls)
@@ -127,6 +159,12 @@ module QubeRails
           partials = %w[run_status/status run_status/summary] + pieces
           partials = [] if status == :not_sent
           Screen.new(key, "Run status", title, note, partials, :run_status, { status: status, run: run })
+        end
+      end
+
+      def connection_screens
+        CONNECTIONS.map do |key, title, attrs, note|
+          Screen.new(key, "Connection", title, note, ["manage_connection"], :connection, attrs)
         end
       end
 

@@ -216,11 +216,26 @@ RSpec.describe QubeRails::ConnectionEvents do
     end
   end
 
-  it "raises naming the initializer when connection_events isn't set" do
-    QubeRails.config.connection_events = nil
+  describe "with no connection_events set" do
+    before { QubeRails.config.connection_events = nil }
+
+    it "applies each event with the engine's own class, which logs" do
+      run_event("connection.connected")
+      expect(connection).to have_attributes(status: "connected", revision: 1)
+      run_event("connection.stalled")
+      expect(connection).to have_attributes(status: "stalled", stall_reason: "not_checking_in", revision: 3)
+
+      expect(QuickbooksDesktop::ConnectionEvents.calls).to be_empty
+      expect(log_output).to include("INFO QuBe Sync: connection #{connection.id}: connection.connected (revision 1)",
+                                    "WARN QuBe Sync: connection #{connection.id}: connection.stalled (revision 3)")
+    end
+  end
+
+  it "still raises for a class name set that isn't there" do
+    QubeRails.config.connection_events = "QuickbooksDesktop::NoSuchEvents"
 
     expect { QubeRails.run("connection", connection.id.to_s, vector_body("connection.connected")) }
-      .to raise_error(QubeRails::NotConfigured, %r{connection_events.*config/initializers/qube_rails\.rb})
+      .to raise_error(NameError, /NoSuchEvents/)
   end
 
   it "logs in the base handlers, a stall as a warning" do

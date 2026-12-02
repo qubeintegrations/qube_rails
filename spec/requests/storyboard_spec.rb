@@ -61,7 +61,8 @@ RSpec.describe "The storyboard", type: :request do
   it "renders every piece the engine has, and names each as an override path" do
     shown = page
     named = shown.css(".qube-storyboard-files code").map(&:text).uniq
-    pieces = Dir[File.join(engine_views, "{question,run_status}/**/_*.html.erb")] + [File.join(engine_views, "_error.html.erb")]
+    pieces = Dir[File.join(engine_views, "{question,run_status}/**/_*.html.erb")] +
+             %w[_error _manage_connection].map { |name| File.join(engine_views, "#{name}.html.erb") }
 
     pieces.each do |file|
       expect(named).to include("app/views/qube_rails/#{file.delete_prefix("#{engine_views}/")}")
@@ -100,6 +101,32 @@ RSpec.describe "The storyboard", type: :request do
       expect(shown_primary.size).to be <= 1, key
     end
     expect(shown.css(".qube-question button[disabled], .qube-question input[type=submit][disabled]")).to be_empty
+  end
+
+  it "shows a connection in each status and each stall reason, its buttons posting to the no-op" do
+    rows_before = QubeRails::Connection.count
+    shown = page
+    panel = ->(key) { shown.at_css("[data-qube-storyboard='#{key}'] .qube-manage-connection") }
+    states = {
+      "connection_not_made" => ["QuickBooks Desktop", "Waiting for setup", nil, 0],
+      "connection_pending" => ["Riverbend Books", "Waiting for setup", nil, 1],
+      "connection_connected" => ["Riverbend Books", "Connected", nil, 2],
+      "connection_setup_cancelled" => ["Riverbend Books", "Setup cancelled", nil, 1],
+      "connection_stalled_not_checking_in" => ["Riverbend Books", "Not syncing right now", "Web Connector is running", 2],
+      "connection_stalled_quickbooks_unavailable" => ["Riverbend Books", "Not syncing right now", "Open the company file", 2]
+    }
+
+    states.each do |key, (name, status, stall, buttons)|
+      shown_here = panel.call(key)
+      expect(shown_here.at_css(".qube-connection-name").text).to eq(name), key
+      expect(shown_here.at_css(".qube-connection-status").text).to eq(status), key
+      expect(shown_here.at_css(".qube-connection-stall")&.text.to_s).to include(stall.to_s), key
+      expect(shown_here.at_css(".qube-connection-stall")).to be_nil, key unless stall
+      forms = shown_here.css("form")
+      expect(forms.size).to eq(buttons), key
+      forms.each { |form| expect(form["action"]).to eq("/qube/storyboard/#{key}/answer") }
+    end
+    expect(QubeRails::Connection.count).to eq(rows_before)
   end
 
   it "shows one screen" do

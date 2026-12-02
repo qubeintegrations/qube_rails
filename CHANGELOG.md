@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+No migration.
+
+### Changed
+
+- `config.connection_events` is optional: it defaults to `"QubeRails::ConnectionEvents"`, the
+  engine's own class, which applies each event and logs. An app that sets it keeps its class, and a
+  name that isn't a class still raises on the first webhook. The webhook job, `LinkCheck` and
+  `Connection#disconnect!` use whichever is set.
+- `rails g qube_rails:install` no longer writes `app/services/quickbooks_desktop/connection_events.rb`
+  (its template is gone), and the initializer's `config.connection_events` line is commented.
+- `qube_rails/_manage_connection` shows the connection's state above its buttons, for every row
+  (one QuBe Sync hasn't made yet too, with no buttons): its name (`connection.unnamed` when it has
+  none), its status (`connection.status.<status>`) and, while it's stalled, what to do
+  (`connection.stall.not_checking_in`, `.quickbooks_unavailable`, or `.other`). New classes:
+  `qube-connection-<status>` on its wrapper, `qube-connection-state`, `qube-connection-name`,
+  `qube-connection-status` and `qube-connection-stall` (`ui_classes` pieces `status` and `stall`).
+  Its buttons are unchanged. A page that wrote the status or stall advice itself can drop it.
+- The storyboard shows `manage_connection` for each status and each stall reason.
+
+### New
+
+- `POST operations/:operation/:id` (`start_operation_path`, `QubeRails::StartsController`):
+  a page's "Send to QuickBooks" button, with no controller of the app's.
+  - The slug only selects among `config.operations` (404 otherwise, a plain request's too).
+  - The record comes from the operation's new `find_for_start(controller, id)`, whose base raises
+    `NotImplementedError` (it never falls back to `find_record`).
+  - The connection is the signed-in account's one connected company file, or the one
+    `connection_id` names among them.
+  - An operation marked with the new `adds_to_quickbooks` macro (`adds_to_quickbooks?`) refuses
+    a record already in QuickBooks on that connection.
+  - It calls `start` (a second click gets the same run) and redirects back (303).
+  - Each refusal and rescue goes to `flash[:qube_rails_error]`, worded by the new
+    `qube_rails.start.*` keys. The wording is the integration kit's controllers', except
+    `RealtimeRequired`, which now has a customer's sentence rather than the exception's message.
+  - Additive: an app's own start controllers keep working.
+
 ## 0.3.1 (2026-11-28)
 
 No migration.

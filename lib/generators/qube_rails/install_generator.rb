@@ -7,8 +7,7 @@ module QubeRails
     # rails g qube_rails:install
     #
     # Writes the app's side of a QuBe Sync integration, for an app that doesn't start from the
-    # integration kit: config/initializers/qube_rails.rb (every setting, commented), your class
-    # for a connection's events (app/services/quickbooks_desktop/connection_events.rb), the
+    # integration kit: config/initializers/qube_rails.rb (every setting, commented), the
     # engine's migration (qube_connections, qube_runs, qube_notifications and
     # qube_quickbooks_records, through `qube_rails:install:migrations`), the engine's mount
     # line in config/routes.rb, and qube_rails_assets in your layout. Your own tables need nothing.
@@ -17,10 +16,6 @@ module QubeRails
 
       def create_initializer
         template "initializer.rb.tt", "config/initializers/qube_rails.rb"
-      end
-
-      def create_connection_events
-        template "connection_events.rb.tt", "app/services/quickbooks_desktop/connection_events.rb"
       end
 
       def copy_migrations

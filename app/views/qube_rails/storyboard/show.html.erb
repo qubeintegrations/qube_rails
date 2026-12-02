@@ -58,6 +58,9 @@
 <%     else %>
           <p class="qube-storyboard-empty">Nothing is shown before a record is sent.</p>
 <%     end %>
+<%   elsif screen.kind == :connection %>
+          <%= render "qube_rails/manage_connection", connection: QubeRails::Storyboard.connection(screen),
+                                                     urls: QubeRails::Storyboard::Urls.new(answer) %>
 <%   elsif screen.kind == :error %>
           <%= render "qube_rails/error", message: screen.sample[:message] %>
 <%   else %>

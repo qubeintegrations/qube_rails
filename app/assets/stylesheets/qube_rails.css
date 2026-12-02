@@ -10,7 +10,7 @@
 @layer theme, base, components, utilities;
 
 @layer components {
-  :where(.qube-question, .qube-run-status, .qube-error, .qube-storyboard) {
+  :where(.qube-question, .qube-run-status, .qube-error, .qube-manage-connection, .qube-storyboard) {
     --qube-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     --qube-accent-color: var(--qube-accent, #2563eb);
     --qube-accent-text-color: var(--qube-accent-text, #fff);
@@ -32,7 +32,7 @@
   }
 
   @supports (color: light-dark(#000, #fff)) {
-    :where(.qube-question, .qube-run-status, .qube-error, .qube-storyboard) {
+    :where(.qube-question, .qube-run-status, .qube-error, .qube-manage-connection, .qube-storyboard) {
       --qube-accent-color: var(--qube-accent, light-dark(#2563eb, #3b82f6));
       --qube-error-color: var(--qube-error, light-dark(#c2410c, #fb923c));
       --qube-success-color: var(--qube-success, light-dark(#15803d, #4ade80));
@@ -869,6 +869,38 @@
 
   /* Why it waits: the connection stalled. Calm, like an error, in the warning colour */
   :where(.qube-run-stall) {
+    max-width: 65ch;
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: var(--qube-control-radius);
+    background: color-mix(in srgb, var(--qube-warning-color) 9%, transparent);
+    box-shadow: inset 3px 0 0 var(--qube-warning-color);
+  }
+
+  /* ---- A connection's state (manage_connection): its name and status, a stall's advice, its buttons */
+
+  :where(.qube-manage-connection) {
+    display: grid;
+    gap: 8px;
+    justify-items: start;
+  }
+
+  :where(.qube-connection-state) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin: 0;
+  }
+
+  :where(.qube-connection-name) {
+    font-weight: 600;
+  }
+
+  :where(.qube-connection-status) {
+    color: var(--qube-muted-color);
+  }
+
+  :where(.qube-connection-stall) {
     max-width: 65ch;
     margin: 0;
     padding: 10px 14px;
