@@ -2,7 +2,8 @@
 
 ## 0.4.0 (unreleased)
 
-No migration.
+Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: one nullable column,
+`qube_quickbooks_records.external_guid`.
 
 ### Changed
 
@@ -26,6 +27,20 @@ No migration.
 
 ### New
 
+- An add's link keeps its `external_guid`, so an app never makes, sends or stores a GUID itself.
+  QuBe Sync stamps every add unless its params carry one, and QuickBooks echoes it on the record
+  it added (an ending's `output.record.external_guid`). `resolve_transaction` takes it to tell
+  candidates apart (reference numbers aren't unique, and time entries have none).
+  - `Connection#link` takes `external_guid:`. Linked again with another id and none, the row's
+    GUID is dropped.
+  - `Connection#qb_guid_for(record, kind:)` reads it back, from the same link `qb_id_for` reads
+    (per connection and kind), or nil.
+  - `Operation#link_added(event, kind:, app_record: record)` links the added record's `txn_id`
+    (a list add's `list_id`), `edit_sequence`, `ref_number` (or `full_name`) and `external_guid`
+    from `output.record`, and returns the row (nil when the ending carries no record).
+  - `Operation#transaction_keys(app_record, kind:)` gives `{ txn_id:, external_guid: }` for a
+    resolve or update input, each left out when it isn't kept.
+  - Migration `AddQubeQuickbooksRecordExternalGuid`.
 - `POST operations/:operation/:id` (`start_operation_path`, `QubeRails::StartsController`):
   a page's "Send to QuickBooks" button, with no controller of the app's.
   - The slug only selects among `config.operations` (404 otherwise, a plain request's too).

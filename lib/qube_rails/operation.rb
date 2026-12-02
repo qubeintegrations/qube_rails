@@ -17,9 +17,7 @@ module QubeRails
   #       end
   #
   #       def ended(event)
-  #         txn = event.dig("output", "record") || {}
-  #         connection.link(record, kind: "invoice", qb_id: txn["txn_id"],
-  #                                 edit_sequence: txn["edit_sequence"], name: txn["ref_number"])
+  #         link_added(event, kind: "invoice") # its TxnID, and the external_guid the run stamped
   #       end
   #     end
   #   end
@@ -398,6 +396,39 @@ module QubeRails
       return nil if name.nil? || name.to_s.empty?
 
       { full_name: name }
+    end
+
+    # Links your record (record, unless you pass another) to the transaction an add's ending
+    # carries, on this run's connection: output.record's txn_id (a list add's list_id), its
+    # edit_sequence, its ref_number (or full_name) as the name, and its external_guid, the GUID
+    # the run stamped the add with and QuickBooks echoes on the record it added. Your app never
+    # makes or sends a GUID: qb_guid_for reads this one back for a resolve. Returns the row, or
+    # nil when the ending carries no added record (another outcome) or links are held.
+    #   link_added(event, kind: "invoice") if event.outcome == "added"
+    def link_added(event, kind:, app_record: record)
+      output = event["output"]
+      added = output.is_a?(Hash) ? output["record"] : nil
+      return nil unless added.is_a?(Hash)
+
+      qb_id = added["txn_id"].to_s.empty? ? added["list_id"] : added["txn_id"]
+      return nil if qb_id.to_s.empty?
+
+      connection.link(app_record, kind: kind, qb_id: qb_id, edit_sequence: added["edit_sequence"],
+                                  name: added["ref_number"] || added["full_name"],
+                                  external_guid: added["external_guid"])
+    end
+
+    # What this run's connection keeps for one of your transactions, as a resolve_transaction
+    # (or update) input takes it: { txn_id:, external_guid: }, each left out when there's none.
+    #   def input
+    #     { query: { operation: "time_tracking.query", params: { ... } },
+    #       **transaction_keys(record, kind: "time_tracking") }
+    #   end
+    def transaction_keys(app_record, kind:)
+      return {} unless app_record
+
+      { txn_id: connection.qb_id_for(app_record, kind: kind),
+        external_guid: connection.qb_guid_for(app_record, kind: kind) }.compact
     end
 
     # Links the QuickBooks records a run settled to the records of yours your block returns for

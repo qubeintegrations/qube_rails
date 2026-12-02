@@ -551,6 +551,7 @@ Only current links are read; stale, missing and under-review ones aren't.
 ```ruby
 connection.link(customer, kind: "customer", qb_id: list_id, edit_sequence: "171", name: "Riverbend Electric")
 connection.qb_id_for(customer, kind: "customer")       # => "80000001-1738310400", or nil
+connection.qb_guid_for(invoice, kind: "invoice")       # => "{3F2504E0-4F89-11D3-9A0C-0305E82C3301}", or nil
 connection.find_linked(list_id, kind: "customer")      # => your Customer, or nil
 connection.find_linked(entity_ref_list_id)             # any family; raises if the id is in several
 connection.quickbooks_record(list_id, kind: "item")    # => the row, with kind, edit_sequence and name
@@ -562,6 +563,25 @@ that family to another of your records moves to this one, and that's logged; lin
 another kind of the same family (an item converted from service to non-inventory), the row's
 kind changes. `qb_id_for` finds an item linked as `item_service` when asked for `item` or
 `item_non_inventory`, but never hands out a customer's id as a vendor's.
+
+An add's link also keeps its `external_guid`. QuBe Sync stamps every add with a fresh GUID
+unless the params carry one, and QuickBooks echoes it on the record it added (the ending's
+`output.record.external_guid`). `link_added` stores it with the TxnID, and `qb_guid_for` reads
+it back. `resolve_transaction` takes it to tell transactions apart: QuickBooks doesn't keep
+reference numbers unique, and time entries have none. So don't make or store a GUID yourself, and
+don't send `external_guid` on an add. Like the id, it's kept per connection and kind. Linked again
+with another id and no `external_guid:`, the row drops the old one.
+
+In a later run's input, an operation's `transaction_keys(record, kind:)` gives both, as
+`resolve_transaction` (or an update) takes them: `{ txn_id:, external_guid: }`, leaving out
+whichever isn't kept.
+
+```ruby
+def input
+  { query: { operation: "time_tracking.query", params: { entity_filter: { list_id: worker_list_id } } },
+    **transaction_keys(record, kind: "time_tracking") }
+end
+```
 
 ## Writing an operation
 
@@ -613,9 +633,9 @@ module QuickbooksDesktop
       link_references(event) { |path, entry| linked_record(path, entry) }
       return unless event.outcome == "added"
 
-      txn = event.dig("output", "record") || {}
-      connection.link(record, kind: "invoice", qb_id: txn["txn_id"],
-                              edit_sequence: txn["edit_sequence"], name: txn["ref_number"])
+      # Its TxnID, EditSequence and RefNumber, and the external_guid the run stamped the add
+      # with (output.record), kept on the connection. Send no external_guid of your own.
+      link_added(event, kind: "invoice")
       record.update!(status: "sent")
     end
 
@@ -1478,7 +1498,12 @@ gain `run` and `connection`), move `account_id`, `authorize_question!` and
 `qube_connections` (its owner, `qube_id` and status) and drop the `qube_*` columns from your
 tables once nothing reads them.
 
-From qube_rails 0.3.x: `bundle update qube_rails`; no migration. Your `connection_events` class
+From qube_rails 0.3.x: `bundle update qube_rails`, then `bin/rails qube_rails:install:migrations`
+and `bin/rails db:migrate` for `qube_quickbooks_records.external_guid` (nullable; existing links
+read nil until they're linked again by `link_added`). If your operations computed a GUID, sent it
+on their adds or kept it themselves, drop that: the run stamps the add and `link_added` keeps
+what it stamped. An operation's `find_for_start` takes the signed-in account, not the
+controller. Your `connection_events` class
 and its config line keep working. Without hooks of your own, you can delete both. If your page
 writes the connection's status or stall advice beside `manage_connection`, drop it: the partial
 shows them now.
