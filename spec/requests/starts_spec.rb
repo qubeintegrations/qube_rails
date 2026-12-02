@@ -59,11 +59,22 @@ RSpec.describe "Starting an operation", type: :request do
     expect(QubeRails::Run.count).to eq(0)
   end
 
+  it "hands find_for_start the signed-in account, not the controller" do
+    connection = make_connection(account)
+    stub_start(connection)
+    allow(QuickbooksDesktop::CreateInvoice).to receive(:find_for_start).and_call_original
+
+    post start_path, headers: signed_in
+
+    expect(QuickbooksDesktop::CreateInvoice).to have_received(:find_for_start).with(account, invoice.id.to_s)
+    expect(QubeRails::Run.sole.record).to eq(invoice)
+  end
+
   it "fails closed when the operation has no find_for_start" do
     make_connection(account)
 
     expect { post start_path(operation: "sync_customer"), headers: signed_in }
-      .to raise_error(NotImplementedError, /SyncCustomer\.find_for_start.*signed-in account/)
+      .to raise_error(NotImplementedError, /SyncCustomer\.find_for_start\(account, .*e\.g\. account\.invoices\.find\(id\)/)
     expect(QubeRails::Run.count).to eq(0)
   end
 

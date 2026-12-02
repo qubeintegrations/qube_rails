@@ -261,13 +261,14 @@ module QubeRails
     private_class_method :made_by_qube_sync?
 
     # Your record for a start button's id (start_operation_path), which comes from the URL: find
-    # it through the signed-in account, or one customer starts another's. Unwritten, it raises.
-    #   def self.find_for_start(controller, id)
-    #     controller.current_user.account.invoices.find(id)
+    # it through the account, the signed-in one (config.current_account), or one customer starts
+    # another's. Unwritten, it raises.
+    #   def self.find_for_start(account, id)
+    #     account.invoices.find(id)
     #   end
-    def self.find_for_start(_controller, id)
-      raise NotImplementedError, "#{name}.find_for_start(controller, #{id.inspect}) isn't written: find the " \
-                                 "record through the signed-in account"
+    def self.find_for_start(_account, id)
+      raise NotImplementedError, "#{name}.find_for_start(account, #{id.inspect}) isn't written: find the " \
+                                 "record through the signed-in account, e.g. account.invoices.find(id)"
     end
 
     # In an operation that adds its record: the start route refuses one already in QuickBooks on

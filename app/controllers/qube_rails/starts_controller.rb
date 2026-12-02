@@ -7,8 +7,9 @@ module QubeRails
   # sign-in and CSRF, as your ApplicationController (config.parent_controller) is.
   #
   # The slug only selects among config.operations; the record comes from the operation's
-  # find_for_start(controller, id), which must scope id to the signed-in account. Each refusal
-  # goes to flash[:qube_rails_error], which the qube_rails/error partial shows.
+  # find_for_start(account, id), given the signed-in account (config.current_account), which
+  # must scope id to it. Each refusal goes to flash[:qube_rails_error], which the
+  # qube_rails/error partial shows.
   class StartsController < QubeRails.config.parent_controller.constantize
     def create
       operation = operation_class
@@ -20,7 +21,7 @@ module QubeRails
         return head(:unauthorized)
       end
 
-      record = operation.find_for_start(self, params[:id])
+      record = operation.find_for_start(account, params[:id])
       connections = QubeRails::Connection.owned_by(account).order(:created_at, :id).to_a
       connection = connection_for_start(connections)
       return back_with_error(connection_error(connections)) unless connection

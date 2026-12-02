@@ -55,7 +55,7 @@ Relative to where the engine is mounted (`"/"` above):
 
 | Route | What it does |
 | --- | --- |
-| `POST quickbooks/connections` | Connect, for the signed-in account (`current_account`). Sends its newest connection that isn't connected yet (`pending`, a connection set up again after a company file change included, or `setup_cancelled`) back through setup, so clicking Connect again doesn't pile up connections. Makes a new one (the row, then QuBe Sync's connection with the row's webhook URL and its type, then its `qube_id`, with an optional `name`) when the account has none of that type, or with `new=1`. A never-connected row no event has typed yet (`revision` nil; a row from before 0.2.1, which the migration labelled `realtime`) of another type is first asked about (`refresh_type!` with a short timeout and no retries, at most three, stopping at the first that gets no answer) and reused when QuBe Sync says it's of the type asked; one QuBe Sync typed is kept with `revision` 0, so it isn't asked again; if QuBe Sync can't say, that's logged and a new one is made. The type is the `type` param, `realtime` or `standard`, else `config.connection_type` (`"realtime"` by default, since workflows run only on realtime connections); any other `type` answers 422. The row keeps it as `connection_type`. Redirects (303) to the setup. With `simulated=1`, outside production, it makes a new connection to a simulated QuickBooks company file instead, connected as it's made, and redirects back: for testing with no Windows computer. In production that answers 404. |
+| `POST quickbooks/connections` | Connect, for the signed-in account (`current_account`). Sends its newest connection that isn't connected yet (`pending`, a connection set up again after a company file change included, or `setup_cancelled`) back through setup, so clicking Connect again doesn't pile up connections. Makes a new one (the row, then QuBe Sync's connection with the row's webhook URL and its type, then its `qube_id`, with an optional `name`) when the account has none of that type, or with `new: true` (read as a boolean: `true`, `"true"`, `"1"` and `1` all count). A never-connected row no event has typed yet (`revision` nil; a row from before 0.2.1, which the migration labelled `realtime`) of another type is first asked about (`refresh_type!` with a short timeout and no retries, at most three, stopping at the first that gets no answer) and reused when QuBe Sync says it's of the type asked; one QuBe Sync typed is kept with `revision` 0, so it isn't asked again; if QuBe Sync can't say, that's logged and a new one is made. The type is the `type` param, `realtime` or `standard`, else `config.connection_type` (`"realtime"` by default, since workflows run only on realtime connections); any other `type` answers 422. The row keeps it as `connection_type`. Redirects (303) to the setup. With `simulated: true`, outside production, it makes a new connection to a simulated QuickBooks company file instead, connected as it's made, and redirects back: for testing with no Windows computer. In production that answers 404. |
 | `POST quickbooks/connections/:id/onboarding` | One of the signed-in account's connections, back through setup, with its webhook URL brought up to date (or made at QuBe Sync, for a row QuBe Sync never answered). Another account's connection answers 404. |
 | `POST quickbooks/connections/:id/company_file` | "Use a different company file" for one of the signed-in account's connections: its webhook URL brought up to date, its links renewed (`POST /api/v2/connections/:id/onboarding-url`), and a redirect (303) to its `links.company_file`, QuBe Sync's page for switching it to another company file (its onboarding link if QuBe Sync gives none). A simulated connection, one QuBe Sync never answered, or another account's answers 404. |
 | `POST quickbooks/connections/:id/links/:link_id/confirm`, `.../reject` | One of the signed-in account's connections' links under review (found on the new company file under another name) settled from `qube_rails/review_links`: the same record (`Connection#confirm_link`) or not (`#reject_link`), then a redirect (303) back. One settled already (a second click, another tab) redirects back unchanged. Another account's connection, or a link on another connection, answers 404. |
@@ -88,10 +88,10 @@ setup it started), and, once it has one, Connect another company file:
 <%= button_to "Connect QuickBooks Desktop", qube_rails.connections_path,
               form: { data: { turbo: false } } %>
 <%= button_to "Connect another company file", qube_rails.connections_path,
-              params: { new: 1, name: "Second file" }, form: { data: { turbo: false } } %>
+              params: { new: true, name: "Second file" }, form: { data: { turbo: false } } %>
 <% if Rails.env.development? %>
   <%= button_to "Connect a simulated QuickBooks (for testing)", qube_rails.connections_path,
-                params: { simulated: 1 } %>
+                params: { simulated: true } %>
 <% end %>
 ```
 
@@ -691,9 +691,9 @@ class CreateInvoice < QubeRails::Operation
   SLUG = "create_invoice"
   adds_to_quickbooks # refuse a start once the invoice is in QuickBooks on that company file
 
-  # The id comes from the URL: find it through the signed-in account.
-  def self.find_for_start(controller, id)
-    controller.current_user.account.invoices.find(id)
+  # The id comes from the URL: find it through the signed-in account, which the engine passes.
+  def self.find_for_start(account, id)
+    account.invoices.find(id)
   end
 end
 ```
@@ -707,7 +707,8 @@ end
 
 1. It looks the slug up in `config.operations` only, never as a constant; an unknown slug, or a
    plain request's, answers 404.
-2. It finds the record with `find_for_start(controller, id)`. The base raises
+2. It finds the record with `find_for_start(account, id)`, given the signed-in account
+   (`current_account`). The base raises
    `NotImplementedError`, so an operation without one never starts from a URL (`find_record` is
    never used for this).
 3. It picks the connection among the signed-in account's (`current_account`) only: its one

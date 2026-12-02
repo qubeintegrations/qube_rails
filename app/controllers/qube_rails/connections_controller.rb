@@ -14,7 +14,7 @@ module QubeRails
     # name. Best clicked on the computer where QuickBooks is installed. It sends the account's
     # newest connection that has never connected (pending, or its setup cancelled) back through
     # setup, so clicking Connect again doesn't pile up connections; it makes a new one when the
-    # account has none, or with new=1 (a "Connect another company file" button). A new row is
+    # account has none, or with new: true (a "Connect another company file" button). A new row is
     # written first, so the connection's webhook URL names it; if QuBe Sync doesn't answer, the
     # row is left without a qube_id and the next click picks it up. Until connection.connected
     # comes, show it as waiting for QuickBooks: the setup doesn't come back here.
@@ -23,7 +23,7 @@ module QubeRails
     # Only a never-connected connection of that type is sent back through setup; one no event has
     # typed yet is asked about first (a pre-0.2.1 row the migration labelled realtime).
     #
-    # With simulated=1, outside production, it connects a simulated QuickBooks company file
+    # With simulated: true, outside production, it connects a simulated QuickBooks company file
     # instead, for testing with no Windows computer: a new row whose QuBe Sync connection is
     # connected as it's made, so connection.connected comes at once, and back to the page the
     # button was on rather than to setup.
@@ -35,7 +35,7 @@ module QubeRails
       type = requested_type
       return head(:unprocessable_entity) unless type
 
-      unless params[:new].to_s == "1"
+      unless flag?(:new)
         connection = QubeRails::Connection.owned_by(account).never_connected.find_by(connection_type: type) ||
                      untyped_never_connected(account, type)
       end
@@ -166,7 +166,12 @@ module QubeRails
     end
 
     def simulated_requested?
-      params[:simulated].to_s == "1"
+      flag?(:simulated)
+    end
+
+    # A boolean param: true, "true", "1" and 1 count; nothing, "", "0" and "false" don't.
+    def flag?(name)
+      ActiveModel::Type::Boolean.new.cast(params[name]) == true
     end
 
     # Never in production: a customer's user can't make a connection to a fake company file.
