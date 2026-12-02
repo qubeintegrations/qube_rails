@@ -5,6 +5,7 @@
 # The engine's routes come from `mount QubeRails::Engine => "/"` in config/routes.rb:
 #   POST /quickbooks/connections                 a new connection for the signed-in account
 #   POST /quickbooks/connections/:id/onboarding  one of its connections, through setup again
+#   POST /operations/:operation/:id              a page's "Send to QuickBooks" (start_operation_path)
 #   POST /webhooks/qube/runs/:id                 QuBe Sync's webhooks (signed, no sign-in)
 #   POST /webhooks/qube/connections/:id
 #   POST /qube/questions/runs/:id                an answer, behind your sign-in and CSRF

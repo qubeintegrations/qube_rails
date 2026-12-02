@@ -13,6 +13,10 @@ QubeRails::Engine.routes.draw do
   post "quickbooks/connections/:id/links/:link_id/reject", to: "connections#reject_link", as: :connection_reject_link
   delete "quickbooks/connections/:id", to: "connections#destroy", as: :connection
 
+  # A page's "Send to QuickBooks" button: starts that operation (a config.operations slug) for
+  # the record, with an optional connection_id (QubeRails::StartsController).
+  post "operations/:operation/:id", to: "starts#create", as: :start_operation
+
   # Each run's webhook URL is QUBE_WEBHOOK_URL/runs/<run id> (QubeRails::Run#webhook_url), and a
   # connection's is QUBE_WEBHOOK_URL/connections/<connection id>.
   post "webhooks/qube/runs/:id", to: "webhooks#run_event", as: :run_webhook

@@ -4,6 +4,12 @@ module QuickbooksDesktop
   class CreateInvoice < QubeRails::Operation
     WORKFLOW = "add_transaction"
     SLUG = "create_invoice"
+    adds_to_quickbooks
+
+    # The start route's lookup, scoped to the signed-in account.
+    def self.find_for_start(controller, id)
+      controller.current_account.invoices.find(id)
+    end
 
     def self.find_record(id)
       Invoice.find_by(id: id)
