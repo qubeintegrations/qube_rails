@@ -1,20 +1,32 @@
-<%# A connection's actions, for the page that shows its QuickBooks status:
+<%# A connection's state and actions, for the page that shows its QuickBooks status:
       render "qube_rails/manage_connection", connection: connection
-    "Set up QuickBooks again" (a moved computer, a removed Web Connector, or a setup to finish after
+    For every row, its name, its status and, while it's stalled, what to do (qube_rails.connection.
+    unnamed, .status.<status>, .stall.<stall_reason>). Then "Set up QuickBooks again" (a moved computer, a removed Web Connector, or a setup to finish after
     "Use a different company file" or a cancel) once QuBe Sync has made it, and, while it's set up
-    and not simulated, "Use a different company file". Nothing for a row QuBe Sync never made: offer
+    and not simulated, "Use a different company file". No buttons for a row QuBe Sync never made: offer
     Connect then. Both leave for QuBe Sync's setup, so their forms opt out of Turbo. The words are
-    I18n's: qube_rails.connection.set_up_again and .use_different_company_file. %>
+    I18n's: qube_rails.connection.set_up_again and .use_different_company_file. urls: the engine's
+    routes unless given (the storyboard's no-op). %>
 <% connection = local_assigns.fetch(:connection) %>
+<% urls = local_assigns[:urls] || qube_rails %>
+<% stall = connection.status == "stalled" ? connection.stall_reason.to_s : nil %>
+<% stall = "other" if stall && !QubeRails::RunStatusView::STALL_REASONS.include?(stall) %>
+<div class="qube-manage-connection qube-connection-<%= connection.status %>" id="qube-manage-connection-<%= connection.id %>">
+<p class="<%= qube_classes(:status, "qube-connection-state") %>">
+<span class="qube-connection-name"><%= connection.name.presence || QubeRails.t("connection.unnamed") %></span>
+<span class="qube-connection-status"><%= QubeRails.t("connection.status.#{connection.status}") %></span>
+</p>
+<% if stall %>
+<p class="<%= qube_classes(:stall, "qube-connection-stall", "qube-connection-stall-#{stall}") %>"><%= QubeRails.t("connection.stall.#{stall}") %></p>
+<% end %>
 <% if connection.set_up_again? %>
-<div class="qube-manage-connection" id="qube-manage-connection-<%= connection.id %>">
-<%= button_to QubeRails.t("connection.set_up_again"), qube_rails.connection_onboarding_path(connection),
+<%= button_to QubeRails.t("connection.set_up_again"), urls.connection_onboarding_path(connection),
               class: qube_classes(:button_secondary, "qube-set-up-again"),
               form: { class: "qube-set-up-again-form", data: { turbo: false } } %>
 <% if connection.company_file_switchable? %>
-<%= button_to QubeRails.t("connection.use_different_company_file"), qube_rails.connection_company_file_path(connection),
+<%= button_to QubeRails.t("connection.use_different_company_file"), urls.connection_company_file_path(connection),
               class: qube_classes(:button_secondary, "qube-use-different-company-file"),
               form: { class: "qube-use-different-company-file-form", data: { turbo: false } } %>
 <% end %>
-</div>
 <% end %>
+</div>

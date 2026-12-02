@@ -71,7 +71,7 @@ module QubeRails
     # In config/initializers/qube_rails.rb:
     #   QubeRails.configure do |config|
     #     config.operations = { "create_invoice" => "QuickbooksDesktop::CreateInvoice" }
-    #     config.connection_events = "QuickbooksDesktop::ConnectionEvents"
+    #     config.connection_events = "QuickbooksDesktop::ConnectionEvents" # optional
     #     ...
     #   end
     def configure
@@ -104,8 +104,8 @@ module QubeRails
 
     # Runs one verified delivery. kind is "run" (QUBE_WEBHOOK_URL/runs/<id>): the run's
     # operation finds its record and handles the event (QubeRails::Operation#handle); or
-    # "connection" (QUBE_WEBHOOK_URL/connections/<id>): your config.connection_events class
-    # handles it for that connection; or "request" (QUBE_WEBHOOK_URL/requests/<id>): the request's
+    # "connection" (QUBE_WEBHOOK_URL/connections/<id>): config.connection_events (the engine's
+    # own unless set) handles it for that connection; or "request" (QUBE_WEBHOOK_URL/requests/<id>): the request's
     # class handles it (QubeRails::Request#handle). QubeRails::WebhookJob calls it; so does your own queue's
     # worker when config.enqueue hands deliveries elsewhere.
     #

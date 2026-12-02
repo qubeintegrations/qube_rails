@@ -20,8 +20,9 @@ QubeRails.configure do |config|
     # "create_invoice" => "QuickbooksDesktop::CreateInvoice",
   }
 
-  # Your class for a connection's own events (connected, setup cancelled, stalled, resumed).
-  config.connection_events = "QuickbooksDesktop::ConnectionEvents"
+  # Set this to react to a connection's events (connected, stalled...): a QubeRails::ConnectionEvents
+  # subclass of yours. Unset, the engine's own applies them and logs.
+  # config.connection_events = "QuickbooksDesktop::ConnectionEvents"
 
   # The signed-in customer's account, from the controller handling the request (your
   # current_user and other helpers are on it). It owns the connections it makes, and only its

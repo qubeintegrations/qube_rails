@@ -29,6 +29,16 @@ en:
         quickbooks_unavailable: "The Web Connector is checking in but can't open QuickBooks. Open the company file in QuickBooks on that computer."
         other: "Syncing with QuickBooks has stopped for now. Check the computer with QuickBooks and its Web Connector."
     connection:
+      unnamed: "QuickBooks Desktop"
+      status:
+        pending: "Waiting for setup"
+        connected: "Connected"
+        setup_cancelled: "Setup cancelled"
+        stalled: "Not syncing right now"
+      stall:
+        not_checking_in: "Turn on the computer with QuickBooks, and check the Web Connector is running."
+        quickbooks_unavailable: "Open the company file in QuickBooks on that computer."
+        other: "Check the computer with QuickBooks and its Web Connector."
       set_up_again: "Set up QuickBooks again"
       use_different_company_file: "Use a different company file"
       review_links:

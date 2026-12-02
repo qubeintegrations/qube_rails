@@ -13,7 +13,6 @@ RSpec.describe QubeRails::Configuration do
 
   {
     operations: "config.operations",
-    connection_events: "config.connection_events",
     current_account: "config.current_account",
     api_key: "QUBE_API_KEY",
     webhook_secret: "QUBE_WEBHOOK_SECRET",
@@ -51,6 +50,11 @@ RSpec.describe QubeRails::Configuration do
     expect(config.dedupe).to be_a(QubeRails::DatabaseDedupe)
     expect(config.enqueue).to respond_to(:call)
     expect(config.authorize_question).to respond_to(:call)
+  end
+
+  it "uses the engine's ConnectionEvents when connection_events is unset" do
+    expect(config.connection_events).to eq("QubeRails::ConnectionEvents")
+    expect(config.connection_events_class).to eq(QubeRails::ConnectionEvents)
   end
 
   it "keeps operations and connection_events as class names, resolved at use" do

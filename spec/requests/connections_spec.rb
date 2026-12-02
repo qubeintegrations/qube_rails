@@ -382,10 +382,54 @@ RSpec.describe "Onboarding", type: :request do
       end
     end
 
-    it "shows nothing for a connection QuBe Sync never made: offer Connect then" do
-      lost = make_connection(account, qube_id: nil, status: "pending")
+    it "shows a connection QuBe Sync never made as waiting for setup, under the fallback name, with no buttons" do
+      lost = make_connection(account, qube_id: nil, status: "pending").tap { |c| c.update!(name: nil) }
+      shown = actions(lost)
 
-      expect(actions(lost)).to be_nil
+      expect(shown.at_css(".qube-connection-name").text).to eq("QuickBooks Desktop")
+      expect(shown.at_css(".qube-connection-status").text).to eq("Waiting for setup")
+      expect(shown.css("form")).to be_empty
+    end
+
+    it "shows the connection's name and each status's words" do
+      words = { "pending" => "Waiting for setup", "connected" => "Connected", "setup_cancelled" => "Setup cancelled",
+                "stalled" => "Not syncing right now" }
+      expect(words.keys).to match_array(QubeRails::Connection::STATUSES)
+
+      words.each_with_index do |(status, text), i|
+        connection = make_connection(account, qube_id: "conn-q-#{i}", status: status)
+        connection.update!(name: "Riverbend Books #{i}")
+        shown = actions(connection)
+
+        expect(shown["class"]).to include("qube-connection-#{status}")
+        expect(shown.at_css("p.qube-connection-state .qube-connection-name").text).to eq("Riverbend Books #{i}")
+        expect(shown.at_css(".qube-connection-status").text).to eq(text)
+        expect(shown.at_css(".qube-connection-stall")).to be_nil unless status == "stalled"
+      end
+    end
+
+    it "says what to do for each stall reason, and something for one it doesn't know" do
+      advice = { "not_checking_in" => "Turn on the computer with QuickBooks, and check the Web Connector is running.",
+                 "quickbooks_unavailable" => "Open the company file in QuickBooks on that computer.",
+                 nil => "Check the computer with QuickBooks and its Web Connector.",
+                 "something_new" => "Check the computer with QuickBooks and its Web Connector." }
+
+      advice.each_with_index do |(reason, text), i|
+        connection = make_connection(account, qube_id: "conn-q-#{i}", status: "stalled")
+        connection.update!(stall_reason: reason)
+        stall = actions(connection).at_css("p.qube-connection-stall")
+
+        expect(stall.text).to eq(text)
+        expect(stall["class"]).to include("qube-connection-stall-#{reason.nil? || reason == "something_new" ? "other" : reason}")
+      end
+    end
+
+    it "puts the state above the buttons" do
+      shown = actions(make_connection(account, status: "stalled").tap { |c| c.update!(stall_reason: "not_checking_in") })
+
+      expect(shown.element_children.map { |e| e["class"].to_s.split.first }).to eq(
+        %w[qube-connection-state qube-connection-stall qube-set-up-again-form qube-use-different-company-file-form]
+      )
     end
   end
 
@@ -420,6 +464,21 @@ RSpec.describe "Onboarding", type: :request do
 
       expect(seen).to be(true)
       expect(QubeRails::Connection.exists?(connection.id)).to be(false)
+    end
+
+    it "deletes cleanly with no connection_events set" do
+      QubeRails.config.connection_events = nil
+      connection = make_connection(account)
+      run = make_run(invoice, connection).tap { |r| r.update!(state: "completed") }
+      connection.link(invoice, kind: "invoice", qb_id: "TXN-1")
+      stub_request(:delete, api_url("/connections/#{connection.qube_id}")).to_return(status: 204)
+
+      delete "/quickbooks/connections/#{connection.id}", headers: signed_in
+
+      expect(response).to have_http_status(:see_other)
+      expect(QubeRails::Connection.exists?(connection.id)).to be(false)
+      expect(QubeRails::Run.exists?(run.id)).to be(false)
+      expect(QubeRails::QuickbooksRecord.where(connection_id: connection.id)).to be_empty
     end
 
     it "takes one QuBe Sync already deleted, and one it never made" do

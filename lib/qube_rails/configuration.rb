@@ -98,14 +98,17 @@ module QubeRails
       @operations || not_configured(:operations, "the operations by slug, as class names")
     end
 
-    # Your class for a connection's own events (a QubeRails::ConnectionEvents), by name:
+    DEFAULT_CONNECTION_EVENTS = "QubeRails::ConnectionEvents"
+
+    # Your class for a connection's own events (a QubeRails::ConnectionEvents subclass), by name,
+    # when your app reacts to them. Default: the engine's own, which applies them and logs.
     #   config.connection_events = "QuickbooksDesktop::ConnectionEvents"
     def connection_events=(name)
       @connection_events = name.is_a?(Module) ? name.name : name && name.to_s
     end
 
     def connection_events
-      @connection_events || not_configured(:connection_events, "your ConnectionEvents class's name")
+      @connection_events || DEFAULT_CONNECTION_EVENTS
     end
 
     def connection_events_class

@@ -44,20 +44,16 @@ RSpec.describe QubeRails::Generators::InstallGenerator do
        parent_controller ui_classes storyboard api_key base_url webhook_secret webhook_url].each do |setting|
       expect(initializer).to include("config.#{setting}")
     end
-    expect(initializer).to include('config.connection_events = "QuickbooksDesktop::ConnectionEvents"',
+    expect(initializer).to include('# config.connection_events = "QuickbooksDesktop::ConnectionEvents"',
                                    "# config.authorize_question = ->(controller, record, run)")
     expect(compiles(initializer)).to be(true)
   end
 
-  it "writes the app's ConnectionEvents class with the four handlers" do
+  it "writes no ConnectionEvents class: the engine's own is the default" do
     generate
 
-    source = read("app/services/quickbooks_desktop/connection_events.rb")
-    expect(source).to include("class ConnectionEvents < QubeRails::ConnectionEvents")
-    %w[connected setup_cancelled stalled resumed].each do |handler|
-      expect(source).to include("def #{handler}(event)\n      log_event(event)")
-    end
-    expect(compiles(source)).to be(true)
+    expect(File.exist?(File.join(@root, "app/services/quickbooks_desktop/connection_events.rb"))).to be(false)
+    expect(read("config/initializers/qube_rails.rb")).not_to match(/^\s*config\.connection_events/)
   end
 
   it "copies the engine's migrations and mounts the engine" do
