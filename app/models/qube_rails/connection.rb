@@ -158,8 +158,11 @@ module QubeRails
     end
 
     # Keeps record's QuickBooks id for kind ("invoice", "customer", "item_service"...) on this
-    # connection, with its EditSequence and its name (FullName, or RefNumber), and returns the
-    # row. A record has one id per kind, so linking it again replaces its id. An id already linked
+    # connection, with its EditSequence, its name (FullName, or RefNumber) and, for an add, the
+    # external_guid the run stamped it with (Operation#link_added passes it; qb_guid_for reads
+    # it), and returns the row. Linked again with another id and no external_guid, the row's GUID
+    # is dropped, as it was the old id's. A record has one id per kind, so linking it again
+    # replaces its id. An id already linked
     # in that kind's family (QuickbooksRecord.family_for) to another of your records moves to this
     # one, and that's logged: the same QuickBooks record can stand for one of yours at a time. The
     # same record and id linked with another kind of the family (an item converted from service
@@ -168,7 +171,7 @@ module QubeRails
     # Inside holding_links (a handler of a run or request from before the last company file change)
     # the row is written stale, for LinkCheck to look up on the file it opens now, and it never
     # displaces a current link (then it writes nothing and returns nil).
-    def link(record, kind:, qb_id:, edit_sequence: nil, name: nil)
+    def link(record, kind:, qb_id:, edit_sequence: nil, name: nil, external_guid: nil)
       kind = kind.to_s
       qb_id = qb_id.to_s
       raise ArgumentError, "link needs a qb_id" if qb_id.empty?
@@ -201,6 +204,12 @@ module QubeRails
           row.assign_attributes(kind: kind, qb_id: qb_id, record_type: type, record_id: id)
           row.edit_sequence = edit_sequence unless edit_sequence.nil?
           row.name = name unless name.nil?
+          guid = external_guid.to_s
+          if !guid.empty?
+            row.external_guid = guid
+          elsif row.qb_id_changed?
+            row.external_guid = nil
+          end
           # Learned on the file it opens now: no longer the old file's. Held: to be checked.
           row.stale_since = held ? Time.now : nil
           row.missing_since = nil
@@ -247,15 +256,29 @@ module QubeRails
     # handed out as a vendor's. Raises ArgumentError when the family has several and none is that
     # kind.
     def qb_id_for(record, kind:)
+      row = linked_row(record, kind)
+      row && row.qb_id
+    end
+
+    # The external_guid record's add was stamped with (braces, upper case, as QuickBooks writes
+    # it), from the same link qb_id_for reads, or nil: no link, or one that didn't come from an
+    # add's answer. What resolve_transaction takes as external_guid to tell candidates apart.
+    def qb_guid_for(record, kind:)
+      row = linked_row(record, kind)
+      row && row.external_guid
+    end
+
+    # The current link qb_id_for and qb_guid_for read.
+    def linked_row(record, kind)
       type, id = self.class.key_for(record)
       mine = quickbooks_records.current.where(record_type: type, record_id: id)
-      exact = mine.where(kind: kind.to_s).limit(1).pluck(:qb_id).first
+      exact = mine.find_by(kind: kind.to_s)
       family = QuickbooksRecord.family_for(kind)
       return exact if exact || family == "name"
 
-      row = only_one(mine.where(list: family), "#{type} #{id}'s #{kind}")
-      row && row.qb_id
+      only_one(mine.where(list: family), "#{type} #{id}'s #{kind}")
     end
+    private :linked_row
 
     # Its links still to be checked against the company file it opens now.
     def stale_links

@@ -145,14 +145,32 @@ RSpec.describe "Onboarding", type: :request do
       expect(cancelled.reload.qube_id).to eq("conn-q-new")
     end
 
-    it "makes another with new=1, for a second company file" do
+    it "makes another with new: true, for a second company file" do
       make_connection(account, qube_id: "conn-q-pending", status: "pending")
       stub_request(:post, api_url("/connections"))
         .to_return(json_data("id" => "conn-q-2", "links" => { "onboarding" => onboarding }))
 
-      post "/quickbooks/connections", params: { new: "1" }, headers: signed_in
+      post "/quickbooks/connections", params: { new: true }, headers: signed_in
 
       expect(QubeRails::Connection.owned_by(account).count).to eq(2)
+      expect(QubeRails::Connection.find_by(qube_id: "conn-q-2")).to have_attributes(owner: account)
+      expect(response).to redirect_to(onboarding)
+    end
+
+    it "reads new as a boolean: 1 and \"1\" make another, false and \"0\" don't" do
+      pending_row = make_connection(account, qube_id: "conn-q-pending", status: "pending")
+      stub_request(:post, api_url("/connections"))
+        .to_return(json_data("id" => "conn-q-2", "links" => { "onboarding" => onboarding }),
+                   json_data("id" => "conn-q-3", "links" => { "onboarding" => onboarding }))
+      stub_request(:put, api_url("/connections/conn-q-pending")).to_return(json_data({}))
+      stub_request(:post, api_url("/connections/conn-q-pending/onboarding-url"))
+        .to_return(json_data("links" => { "onboarding" => onboarding }))
+
+      [false, "0"].each { |value| post "/quickbooks/connections", params: { new: value }, headers: signed_in }
+      expect(QubeRails::Connection.owned_by(account).to_a).to eq([pending_row])
+
+      [1, "1"].each { |value| post "/quickbooks/connections", params: { new: value }, headers: signed_in }
+      expect(QubeRails::Connection.owned_by(account).count).to eq(3)
     end
 
     it "leaves the row without a qube_id when QuBe Sync doesn't answer, and the next click picks it up" do
@@ -208,13 +226,13 @@ RSpec.describe "Onboarding", type: :request do
         .to raise_error(QubeRails::NotConfigured, %r{current_account.*config/initializers/qube_rails\.rb})
     end
 
-    it "with simulated=1, makes a new row and a simulated connection for it, and goes back to the page" do
+    it "with simulated: true, makes a new row and a simulated connection for it, and goes back to the page" do
       make_connection(account, qube_id: "conn-q-pending", status: "pending")
       created = stub_request(:post, api_url("/connections"))
                 .with { |req| JSON.parse(req.body)["type"] == "simulated" }
                 .to_return(json_data("id" => "conn-q-sim", "type" => "simulated"))
 
-      post "/quickbooks/connections", params: { simulated: "1", name: "Test file" },
+      post "/quickbooks/connections", params: { simulated: true, name: "Test file" },
                                       headers: signed_in.merge("Referer" => "http://www.example.com/account")
 
       row = QubeRails::Connection.find_by(qube_id: "conn-q-sim")
@@ -225,10 +243,37 @@ RSpec.describe "Onboarding", type: :request do
       expect(response).to redirect_to("http://www.example.com/account")
     end
 
-    it "refuses simulated=1 in production, making nothing" do
+    it "with simulated: true, in development, makes a simulated connection" do
+      allow(Rails).to receive(:env).and_return(ActiveSupport::StringInquirer.new("development"))
+      created = stub_request(:post, api_url("/connections"))
+                .with { |req| JSON.parse(req.body)["type"] == "simulated" }
+                .to_return(json_data("id" => "conn-q-sim", "type" => "simulated"))
+
+      post "/quickbooks/connections", params: { simulated: true },
+                                      headers: signed_in.merge("Referer" => "http://www.example.com/account")
+
+      expect(created).to have_been_requested
+      expect(QubeRails::Connection.find_by(qube_id: "conn-q-sim")).to have_attributes(owner: account,
+                                                                                      connection_type: "simulated")
+      expect(response).to redirect_to("http://www.example.com/account")
+    end
+
+    it "doesn't simulate with simulated: false" do
+      stub_request(:get, api_url("/connections")).to_return(json_data([]))
+      stub_request(:post, api_url("/connections"))
+        .to_return(json_data("id" => "conn-q-1", "links" => { "onboarding" => onboarding }))
+
+      post "/quickbooks/connections", params: { simulated: false }, headers: signed_in
+
+      expect(a_request(:post, api_url("/connections")).with { |req| JSON.parse(req.body)["type"] == "simulated" })
+        .not_to have_been_made
+      expect(response).to redirect_to(onboarding)
+    end
+
+    it "refuses simulated: true in production, making nothing" do
       allow(Rails.env).to receive(:production?).and_return(true)
 
-      post "/quickbooks/connections", params: { simulated: "1" }, headers: signed_in
+      post "/quickbooks/connections", params: { simulated: true }, headers: signed_in
 
       expect(response).to have_http_status(:not_found)
       expect(QubeRails::Connection.count).to eq(0)

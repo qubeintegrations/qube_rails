@@ -2,7 +2,8 @@
 
 ## 0.4.0 (unreleased)
 
-No migration.
+Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: one nullable column,
+`qube_quickbooks_records.external_guid`.
 
 ### Changed
 
@@ -20,14 +21,43 @@ No migration.
   `qube-connection-status` and `qube-connection-stall` (`ui_classes` pieces `status` and `stall`).
   Its buttons are unchanged. A page that wrote the status or stall advice itself can drop it.
 - The storyboard shows `manage_connection` for each status and each stall reason.
+- Connect reads `new` and `simulated` as booleans (`ActiveModel::Type::Boolean`), so
+  `params: { new: true }` and `params: { simulated: true }` work, as do `"true"`, `"1"` and `1`.
+  A button that sends `new: 1` or `simulated: 1` keeps working. The README's buttons send `true`.
 
 ### New
 
+- Declared operations (README "Declared operations"): an operation declares its workflow
+  (`workflow`, which sets `WORKFLOW` and `SLUG`), the QuickBooks operation it sends (`sends`),
+  its model (`model`, how a run finds its record, with `includes:`), its input and ending writes
+  in a `mapping` block (`field`, `ref`, `qb_id`, `each`, `within`, `adds`, `writes`; a field's
+  `method:` or block is the operation's), and what each ending does (`on`, with `link:` and
+  `call:`). Every ref is linked back from a `records` notification or an ending. A
+  `QubeRails::Mapping` subclass can be shared with `mapping Klass`. Operations that write `input`
+  and their handlers keep working.
+- An add's link keeps its `external_guid`, so an app never makes, sends or stores a GUID itself.
+  QuBe Sync stamps every add unless its params carry one, and QuickBooks echoes it on the record
+  it added (an ending's `output.record.external_guid`). `resolve_transaction` takes it to tell
+  candidates apart (reference numbers aren't unique, and time entries have none).
+  - `Connection#link` takes `external_guid:`. Linked again with another id and none, the row's
+    GUID is dropped.
+  - `Connection#qb_guid_for(record, kind:)` reads it back, from the same link `qb_id_for` reads
+    (per connection and kind), or nil.
+  - `Operation#link_added(event, kind:, app_record: record)` links the added record's `txn_id`
+    (a list add's `list_id`), `edit_sequence`, `ref_number` (or `full_name`) and `external_guid`
+    from `output.record`, and returns the row (nil when the ending carries no record).
+  - `Operation#transaction_keys(app_record, kind:)` gives `{ txn_id:, external_guid: }` for a
+    resolve or update input, each left out when it isn't kept.
+  - Migration `AddQubeQuickbooksRecordExternalGuid`.
 - `POST operations/:operation/:id` (`start_operation_path`, `QubeRails::StartsController`):
   a page's "Send to QuickBooks" button, with no controller of the app's.
   - The slug only selects among `config.operations` (404 otherwise, a plain request's too).
-  - The record comes from the operation's new `find_for_start(controller, id)`, whose base raises
-    `NotImplementedError` (it never falls back to `find_record`).
+  - The record comes from the operation's `find_for_start(account, id)`, given the signed-in
+    account (`config.current_account`). Its base is `records_for(account).find(id)`, so an
+    operation says which records the account owns (`account.invoices`), and an unwritten
+    `records_for` raises `NotImplementedError` (it never falls back to `find_record`). An
+    operation may write `find_for_start` itself. An earlier draft of 0.4.0 passed
+    the controller; 0.4.0 was never released with it, so there's no shim for that signature.
   - The connection is the signed-in account's one connected company file, or the one
     `connection_id` names among them.
   - An operation marked with the new `adds_to_quickbooks` macro (`adds_to_quickbooks?`) refuses
