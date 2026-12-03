@@ -7,8 +7,8 @@ module QubeRails
   # sign-in and CSRF, as your ApplicationController (config.parent_controller) is.
   #
   # The slug only selects among config.operations; the record comes from the operation's
-  # find_for_start(account, id), given the signed-in account (config.current_account), which
-  # must scope id to it. Each refusal goes to flash[:qube_rails_error], which the
+  # find_for_start(account, id) (records_for(account).find(id)), given the signed-in account
+  # (config.current_account), so id is found only among that account's records. Each refusal goes to flash[:qube_rails_error], which the
   # qube_rails/error partial shows.
   class StartsController < QubeRails.config.parent_controller.constantize
     def create

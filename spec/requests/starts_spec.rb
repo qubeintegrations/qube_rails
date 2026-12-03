@@ -26,6 +26,21 @@ RSpec.describe "Starting an operation", type: :request do
       .to eq("/operations/create_invoice/7")
   end
 
+  it "starts a mapped operation with its mapping's input, finding the record through records_for" do
+    connection = make_connection(account)
+    invoice.update!(customer: Customer.create!(account: account, name: "Cedar Ridge Dental"))
+    started = stub_start(connection).with do |request|
+      body = JSON.parse(request.body)
+      body.dig("input", "operation") == "invoice.create" &&
+        body.dig("input", "params", "customer_ref") == { "full_name" => "Cedar Ridge Dental" }
+    end
+
+    post start_path(operation: "send_invoice"), headers: signed_in
+
+    expect(started).to have_been_requested
+    expect(QubeRails::Run.sole).to have_attributes(operation: "send_invoice", record: invoice)
+  end
+
   it "starts the operation on the account's connected company file, and goes back to the page" do
     connection = make_connection(account)
     started = stub_start(connection)
@@ -70,11 +85,11 @@ RSpec.describe "Starting an operation", type: :request do
     expect(QubeRails::Run.sole.record).to eq(invoice)
   end
 
-  it "fails closed when the operation has no find_for_start" do
+  it "fails closed when the operation has no records_for" do
     make_connection(account)
 
     expect { post start_path(operation: "sync_customer"), headers: signed_in }
-      .to raise_error(NotImplementedError, /SyncCustomer\.find_for_start\(account, .*e\.g\. account\.invoices\.find\(id\)/)
+      .to raise_error(NotImplementedError, /SyncCustomer\.records_for\(account\) isn.t written.*e\.g\. account\.invoices/)
     expect(QubeRails::Run.count).to eq(0)
   end
 

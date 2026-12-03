@@ -27,6 +27,14 @@ Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: one nu
 
 ### New
 
+- Declared operations (README "Declared operations"): an operation declares its workflow
+  (`workflow`, which sets `WORKFLOW` and `SLUG`), the QuickBooks operation it sends (`sends`),
+  its model (`model`, how a run finds its record, with `includes:`), its input and ending writes
+  in a `mapping` block (`field`, `ref`, `qb_id`, `each`, `within`, `adds`, `writes`; a field's
+  `method:` or block is the operation's), and what each ending does (`on`, with `link:` and
+  `call:`). Every ref is linked back from a `records` notification or an ending. A
+  `QubeRails::Mapping` subclass can be shared with `mapping Klass`. Operations that write `input`
+  and their handlers keep working.
 - An add's link keeps its `external_guid`, so an app never makes, sends or stores a GUID itself.
   QuBe Sync stamps every add unless its params carry one, and QuickBooks echoes it on the record
   it added (an ending's `output.record.external_guid`). `resolve_transaction` takes it to tell
@@ -44,10 +52,11 @@ Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: one nu
 - `POST operations/:operation/:id` (`start_operation_path`, `QubeRails::StartsController`):
   a page's "Send to QuickBooks" button, with no controller of the app's.
   - The slug only selects among `config.operations` (404 otherwise, a plain request's too).
-  - The record comes from the operation's new `find_for_start(account, id)`, which the route
-    hands the signed-in account (`config.current_account`) rather than the controller, so an
-    operation scopes by it, e.g. `account.invoices.find(id)`. Its base raises
-    `NotImplementedError` (it never falls back to `find_record`). An earlier draft of 0.4.0 passed
+  - The record comes from the operation's `find_for_start(account, id)`, given the signed-in
+    account (`config.current_account`). Its base is `records_for(account).find(id)`, so an
+    operation says which records the account owns (`account.invoices`), and an unwritten
+    `records_for` raises `NotImplementedError` (it never falls back to `find_record`). An
+    operation may write `find_for_start` itself. An earlier draft of 0.4.0 passed
     the controller; 0.4.0 was never released with it, so there's no shim for that signature.
   - The connection is the signed-in account's one connected company file, or the one
     `connection_id` names among them.

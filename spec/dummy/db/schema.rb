@@ -9,12 +9,27 @@ ActiveRecord::Schema.define do
 
   create_table :invoices, force: true do |t|
     t.integer :account_id
+    t.integer :customer_id
     t.string :number
     t.string :status
+    t.datetime :issued_at
+    t.string :ref_number
   end
 
   create_table :customers, force: true do |t|
     t.integer :account_id
     t.string :name
+    t.string :email
+  end
+
+  create_table :items, force: true do |t|
+    t.string :name
+  end
+
+  create_table :invoice_lines, force: true do |t|
+    t.integer :invoice_id
+    t.integer :item_id
+    t.string :description
+    t.decimal :amount
   end
 end

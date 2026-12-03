@@ -60,7 +60,7 @@ Relative to where the engine is mounted (`"/"` above):
 | `POST quickbooks/connections/:id/company_file` | "Use a different company file" for one of the signed-in account's connections: its webhook URL brought up to date, its links renewed (`POST /api/v2/connections/:id/onboarding-url`), and a redirect (303) to its `links.company_file`, QuBe Sync's page for switching it to another company file (its onboarding link if QuBe Sync gives none). A simulated connection, one QuBe Sync never answered, or another account's answers 404. |
 | `POST quickbooks/connections/:id/links/:link_id/confirm`, `.../reject` | One of the signed-in account's connections' links under review (found on the new company file under another name) settled from `qube_rails/review_links`: the same record (`Connection#confirm_link`) or not (`#reject_link`), then a redirect (303) back. One settled already (a second click, another tab) redirects back unchanged. Another account's connection, or a link on another connection, answers 404. |
 | `DELETE quickbooks/connections/:id` | Disconnects one of the signed-in account's connections: QuBe Sync deletes its connection (already gone counts), then the row goes, with its runs, requests and QuickBooks links. Refused while a run or request hasn't ended (the engine's own link checks aside: they go with it); another account's connection answers 404. Show its message with `render "qube_rails/error"`. |
-| `POST operations/:operation/:id` | `start_operation_path`: a page's "Send to QuickBooks" button. Starts that operation (a `config.operations` slug; any other, or a plain request's, answers 404) for the record its `find_for_start` finds, on the account's connected company file (or the one `connection_id` names), then redirects (303) back. Refusals go to `flash[:qube_rails_error]` ([Starting from a page](#starting-from-a-page)). Behind your sign-in and CSRF. |
+| `POST operations/:operation/:id` | `start_operation_path`: a page's "Send to QuickBooks" button. Starts that operation (a `config.operations` slug; any other, or a plain request's, answers 404) for the record its `find_for_start` finds (`records_for(account).find(id)`), on the account's connected company file (or the one `connection_id` names), then redirects (303) back. Refusals go to `flash[:qube_rails_error]` ([Starting from a page](#starting-from-a-page)). Behind your sign-in and CSRF. |
 | `POST webhooks/qube/runs/:id` | A run's webhooks. |
 | `POST webhooks/qube/connections/:id` | A connection's webhooks. |
 | `POST webhooks/qube/requests/:id` | A plain request's webhooks ([Plain requests](#plain-requests)). |
@@ -701,9 +701,79 @@ as it is, and refuses one that `failed`; one that's `realtime_required` it sends
 connection's row still says `standard` (it raises `RealtimeRequired` without calling QuBe Sync). (The gem's client also resends a start that got no
 answer twice itself, within 60 seconds, with the same key.)
 
+### Declared operations
+
+An operation whose input is a mapping of its record can declare it instead of writing `input`
+and its handlers. The engine builds the input and applies each ending:
+
+```ruby
+module QuickbooksDesktop
+  class CreateInvoice < QubeRails::Operation
+    workflow "add_transaction" # WORKFLOW, and SLUG "create_invoice" from the class's name
+    sends "invoice.create"     # the input's operation; the mapping is its params
+    model Invoice, includes: { lines: :item } # how a run finds its record again
+    adds_to_quickbooks
+
+    mapping do
+      field "ref_number", from: "number"
+      field "txn_date", from: "issued_at", as: :date
+      field "memo", method: :memo
+      ref "customer_ref", to: "customer", kind: "customer", name: "name", required: true
+      each "invoice_line_add", from: "lines" do
+        field "amount", from: "total", as: :number
+        field("other1") { |line| "line #{line.position}" }
+        ref "item_ref", to: "item", kind: "item", name: "name"
+      end
+      adds "customer", from: "customer", add: { name: "name", email: "email" }
+
+      writes "added", ref_number: "output.record.ref_number"
+    end
+
+    on "added", link: "invoice", call: :mark_sent
+
+    def self.records_for(account)
+      account.invoices
+    end
+
+    def memo
+      "Thanks, #{record.customer&.name}"
+    end
+
+    def mark_sent(_event)
+      record.update!(status: "sent")
+    end
+  end
+end
+```
+
+- `sends` names the QuickBooks operation, for a workflow that takes one with its body
+  (`add_transaction`): the input is `{ operation:, params: }`, and the mapping's paths are the
+  body's. Without `sends` they're the input's, and `within "update" do ... end` nests them.
+- `field path, from:` reads a dotted path through the record, past a missing association, and
+  `as:` converts it (`:string`, `:number`, `:integer`, `:date`). `method:` calls one of the
+  operation's methods instead, and a block computes it on the operation; inside an `each`, both
+  are given the row. `set path, value` sends a constant.
+- `ref` is `quickbooks_ref`: the record's ListID on the run's connection, else its name.
+  `required: true` raises `MissingReference` before anything is sent. `qb_id` and `qb_guid` send
+  a record's linked id or GUID.
+- `each` maps a has-many, its paths relative to the row. `root: :record` reads from the record.
+- `adds` asks the run to add a record QuickBooks has none of by its name, until it's linked.
+- The input leaves out nils.
+- Every `ref` is linked back: a `records` notification or an ending that names its path links
+  the QuickBooks record to yours.
+- `writes outcome` sets the record's columns from the event's paths (or `{ from:, as: }`, or
+  `{ method: :helper }` given the event).
+- `on outcome` is what the ending does: `link:` the kind an add's TxnID is linked under
+  (`link_added`), or `{ kind:, qb_id:, edit_sequence: }` from the event's paths; then the
+  mapping's writes; then `call:` the operation's methods, given the event.
+
+Two operations that map the same way can share a `QubeRails::Mapping` subclass, declared with
+the same verbs: `mapping InvoiceMapping`. The operation can still write `input` or a handler
+itself, and call `super` for the declared one.
+
 ### Starting from a page
 
-The engine's start route needs no controller of yours. Give the operation `find_for_start`, and
+The engine's start route needs no controller of yours. Give the operation `records_for`, and
 `adds_to_quickbooks` if it adds its record:
 
 ```ruby
@@ -711,9 +781,9 @@ class CreateInvoice < QubeRails::Operation
   SLUG = "create_invoice"
   adds_to_quickbooks # refuse a start once the invoice is in QuickBooks on that company file
 
-  # The id comes from the URL: find it through the signed-in account, which the engine passes.
-  def self.find_for_start(account, id)
-    account.invoices.find(id)
+  # The id comes from the URL: the engine finds it only among the signed-in account's records.
+  def self.records_for(account)
+    account.invoices
   end
 end
 ```
@@ -727,10 +797,10 @@ end
 
 1. It looks the slug up in `config.operations` only, never as a constant; an unknown slug, or a
    plain request's, answers 404.
-2. It finds the record with `find_for_start(account, id)`, given the signed-in account
-   (`current_account`). The base raises
-   `NotImplementedError`, so an operation without one never starts from a URL (`find_record` is
-   never used for this).
+2. It finds the record with `find_for_start(account, id)`, which is
+   `records_for(account).find(id)` unless the operation writes its own, given the signed-in
+   account (`current_account`). An unwritten `records_for` raises `NotImplementedError`, so an
+   operation without one never starts from a URL (`find_record` is never used for this).
 3. It picks the connection among the signed-in account's (`current_account`) only: its one
    connected company file, or the connected one `connection_id` names. With none connected, it
    says to connect first. With several, and no `connection_id`, it asks which.
@@ -1502,8 +1572,7 @@ From qube_rails 0.3.x: `bundle update qube_rails`, then `bin/rails qube_rails:in
 and `bin/rails db:migrate` for `qube_quickbooks_records.external_guid` (nullable; existing links
 read nil until they're linked again by `link_added`). If your operations computed a GUID, sent it
 on their adds or kept it themselves, drop that: the run stamps the add and `link_added` keeps
-what it stamped. An operation's `find_for_start` takes the signed-in account, not the
-controller. Your `connection_events` class
+what it stamped. An operation says which records the signed-in account owns with `records_for(account)`. Your `connection_events` class
 and its config line keep working. Without hooks of your own, you can delete both. If your page
 writes the connection's status or stall advice beside `manage_connection`, drop it: the partial
 shows them now.

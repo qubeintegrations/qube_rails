@@ -127,7 +127,7 @@ RSpec.describe QubeRails::Operation do
     end
 
     it "keeps nothing on the app's record" do
-      expect(Invoice.column_names).to eq(%w[id account_id number status])
+      expect(Invoice.column_names).to eq(%w[id account_id customer_id number status issued_at ref_number])
     end
 
     it "finds the record by the run's record_type when the operation has no find_record" do

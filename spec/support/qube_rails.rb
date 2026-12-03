@@ -18,7 +18,8 @@ module QubeRailsHelpers
     QubeRails.configure do |config|
       config.operations = { "create_invoice" => "QuickbooksDesktop::CreateInvoice",
                             "sync_customer" => "QuickbooksDesktop::SyncCustomer",
-                            "find_customer" => "QuickbooksDesktop::FindCustomer" }
+                            "find_customer" => "QuickbooksDesktop::FindCustomer",
+                            "send_invoice" => "QuickbooksDesktop::SendInvoice" }
       config.connection_events = "QuickbooksDesktop::ConnectionEvents"
       config.current_account = ->(controller) { controller.current_account }
       # authorize_question is left to its default: the signed-in account owns the run's connection.
