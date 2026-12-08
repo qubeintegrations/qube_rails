@@ -307,10 +307,12 @@ module QubeRails
 
     # What an ending does, after the mapping links its refs: link: the kind an add's TxnID is
     # linked under (link_added), or { kind:, qb_id:, edit_sequence: } read from the event's
-    # paths; then the mapping's writes; then call: the operation's methods, given the event.
-    #   on "added", link: "invoice", call: :mark_sent
-    def self.on(outcome, link: nil, call: [])
-      own_endings[outcome.to_s] = { link: link, call: Array(call) }
+    # paths; then update: the record's columns, each from the event's path
+    # ("output.record.ref_number"), { from:, as: }, or { method: :name } given the event; then
+    # call: the operation's methods, given the event.
+    #   on "added", link: "invoice", update: { number: "output.record.ref_number" }
+    def self.on(outcome, link: nil, update: {}, call: [])
+      own_endings[outcome.to_s] = { link: link, update: update.to_h, call: Array(call) }
     end
 
     def self.endings
@@ -605,12 +607,23 @@ module QubeRails
 
     private
 
-    # An ending's `on` link, the mapping's writes, then its `on` calls.
+    # An ending's `on`: its link, its update, then its calls.
     def apply_ending(event)
-      ending = self.class.endings[event["outcome"].to_s] || { link: nil, call: [] }
+      ending = self.class.endings[event["outcome"].to_s] || { link: nil, update: {}, call: [] }
       link_ending(event, ending[:link]) if ending[:link]
-      mapped&.write(event)
+      update_ending(event, ending[:update]) unless ending[:update].empty?
       ending[:call].each { |name| send(name, event) }
+    end
+
+    def update_ending(event, columns)
+      record.update!(columns.to_h { |column, source| [column, ending_value(event, source)] })
+    end
+
+    def ending_value(event, source)
+      return send(source[:method], event) if source.is_a?(Hash) && source[:method]
+
+      path, as = source.is_a?(Hash) ? [source[:from], source[:as]] : [source, nil]
+      Mapping.event_value(event, path, as)
     end
 
     def link_ending(event, how)

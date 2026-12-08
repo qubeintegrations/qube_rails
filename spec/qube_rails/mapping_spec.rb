@@ -138,7 +138,7 @@ RSpec.describe QubeRails::Mapping do
       QubeRails::Backend.parse(run_body(name, run, changes))
     end
 
-    it "links an add, writes its columns and calls its helpers, then links each ref by its path" do
+    it "links an add, updates its columns and calls its helpers, then links each ref by its path" do
       refs = { "customer_ref" => { "list_id" => "80000001-1", "type" => "customer" },
                "invoice_line_add.0.item_ref" => { "list_id" => "80000002-1", "type" => "item_service" } }
       operation.ended(event("workflow_run.completed",
@@ -160,13 +160,13 @@ RSpec.describe QubeRails::Mapping do
       expect(connection.qb_id_for(customer, kind: "customer")).to eq("80000001-1")
     end
 
-    it "writes a failure's columns, from a helper" do
+    it "updates a failure's columns, from a helper" do
       operation.failed(event("workflow_run.failed", "outcome" => "unanswered_twice"))
 
       expect(invoice.reload.status).to eq("failed: unanswered_twice")
     end
 
-    it "writes nothing for an outcome it doesn't declare" do
+    it "updates nothing for an outcome it doesn't declare" do
       operation.ended(event("workflow_run.completed", "outcome" => "used_existing", "output" => {}))
 
       expect(invoice.reload).to have_attributes(status: nil, ref_number: nil)

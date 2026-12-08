@@ -21,12 +21,10 @@ module QuickbooksDesktop
         ref "item_ref", to: "item", kind: "item", name: "name"
       end
       adds "customer", from: "customer", add: { name: "name", email: "email" }, fields: { email: "email" }
-
-      writes "added", ref_number: "output.record.ref_number"
-      writes "unanswered_twice", status: { method: :failed_status }
     end
 
-    on "added", link: "invoice", call: :mark_sent
+    on "added", link: "invoice", update: { ref_number: "output.record.ref_number" }, call: :mark_sent
+    on "unanswered_twice", update: { status: { method: :failed_status } }
 
     def self.records_for(account)
       account.invoices

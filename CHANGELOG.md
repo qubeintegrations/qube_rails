@@ -29,10 +29,10 @@ Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: one nu
 
 - Declared operations (README "Declared operations"): an operation declares its workflow
   (`workflow`, which sets `WORKFLOW` and `SLUG`), the QuickBooks operation it sends (`sends`),
-  its model (`model`, how a run finds its record, with `includes:`), its input and ending writes
-  in a `mapping` block (`field`, `ref`, `qb_id`, `each`, `within`, `adds`, `writes`; a field's
-  `method:` or block is the operation's), and what each ending does (`on`, with `link:` and
-  `call:`). Every ref is linked back from a `records` notification or an ending. A
+  its model (`model`, how a run finds its record, with `includes:`), its input in a `mapping`
+  block (`field`, `ref`, `qb_id`, `each`, `within`, `adds`; a field's `method:` or block is the
+  operation's), and what each ending does (`on`, with `link:`, `update:` for the record's
+  columns, and `call:`). Every ref is linked back from a `records` notification or an ending. A
   `QubeRails::Mapping` subclass can be shared with `mapping Klass`. Operations that write `input`
   and their handlers keep working.
 - An add's link keeps its `external_guid`, so an app never makes, sends or stores a GUID itself.

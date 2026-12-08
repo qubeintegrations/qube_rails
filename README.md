@@ -725,11 +725,9 @@ module QuickbooksDesktop
         ref "item_ref", to: "item", kind: "item", name: "name"
       end
       adds "customer", from: "customer", add: { name: "name", email: "email" }
-
-      writes "added", ref_number: "output.record.ref_number"
     end
 
-    on "added", link: "invoice", call: :mark_sent
+    on "added", link: "invoice", update: { ref_number: "output.record.ref_number" }, call: :mark_sent
 
     def self.records_for(account)
       account.invoices
@@ -761,11 +759,11 @@ end
 - The input leaves out nils.
 - Every `ref` is linked back: a `records` notification or an ending that names its path links
   the QuickBooks record to yours.
-- `writes outcome` sets the record's columns from the event's paths (or `{ from:, as: }`, or
-  `{ method: :helper }` given the event).
 - `on outcome` is what the ending does: `link:` the kind an add's TxnID is linked under
-  (`link_added`), or `{ kind:, qb_id:, edit_sequence: }` from the event's paths; then the
-  mapping's writes; then `call:` the operation's methods, given the event.
+  (`link_added`), or `{ kind:, qb_id:, edit_sequence: }` from the event's paths; then `update:`
+  the record's columns, each from the event's path (or `{ from:, as: }`, or `{ method: :name }`
+  given the event); then `call:` the operation's methods, given the event. A subclass's `on` for
+  an outcome replaces its parent's whole, `update:` included.
 
 Two operations that map the same way can share a `QubeRails::Mapping` subclass, declared with
 the same verbs: `mapping InvoiceMapping`. The operation can still write `input` or a handler

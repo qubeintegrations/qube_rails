@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module QubeRails
-  # How an operation's record becomes its run's input, and what each ending writes back to it.
+  # How an operation's record becomes its run's input; what an ending writes back is the operation's `on`.
   # Declare it in the operation with a `mapping` block (or name a QubeRails::Mapping subclass):
   #
   #   class CreateInvoice < QubeRails::Operation
@@ -17,10 +17,9 @@ module QubeRails
   #         field "amount", from: "total", as: :number
   #         ref "item_ref", to: "item", kind: "item", name: "name"
   #       end
-  #       writes "added", ref_number: "output.record.ref_number"
   #     end
   #
-  #     on "added", link: "invoice"
+  #     on "added", link: "invoice", update: { number: "output.record.ref_number" }
   #   end
   #
   # With `sends`, paths are inside the operation's body (params); without, they're the input's,
@@ -135,11 +134,6 @@ module QubeRails
         @declarations ||= Declarations.new
       end
 
-      # { outcome => { column => source } }, from writes.
-      def writes_for
-        @writes_for ||= {}
-      end
-
       def set(path, value)
         declarations.set(path, value)
       end
@@ -170,12 +164,6 @@ module QubeRails
 
       def adds(kind, **options)
         declarations.adds(kind, **options)
-      end
-
-      # The record's columns an ending writes, each from the event's path
-      # ("output.record.ref_number"), { from:, as: }, or { method: :helper } given the event.
-      def writes(outcome, **columns)
-        writes_for[outcome.to_s] = columns
       end
 
       def segments(path)
@@ -258,14 +246,6 @@ module QubeRails
     # Links each ref the event names (a "records" notification's, an ending's) to its record.
     def link_refs(event)
       operation.link_references(event) { |path, _entry| linked_record(path) }
-    end
-
-    # Writes the columns `writes` declares for the event's outcome.
-    def write(event)
-      sources = self.class.writes_for[event["outcome"].to_s]
-      return if sources.nil? || sources.empty?
-
-      record.update!(sources.transform_values { |source| read(event, source) })
     end
 
     # The app record a path the run names stands for: "customer_ref", "invoice_line_add.0.item_ref".
@@ -360,13 +340,6 @@ module QubeRails
           []
         end
       end
-    end
-
-    def read(event, source)
-      return helper(source[:method], event) if source.is_a?(Hash) && source[:method]
-
-      path, as = source.is_a?(Hash) ? [source[:from], source[:as]] : [source, nil]
-      Mapping.event_value(event, path, as)
     end
   end
 end
