@@ -171,7 +171,10 @@ module QubeRails
     # Inside holding_links (a handler of a run or request from before the last company file change)
     # the row is written stale, for LinkCheck to look up on the file it opens now, and it never
     # displaces a current link (then it writes nothing and returns nil).
-    def link(record, qb_kind:, qb_id:, edit_sequence: nil, name: nil, external_guid: nil)
+    #
+    # time_modified (the data's TimeModified) is kept for import_record's staleness check. A
+    # link says the QuickBooks record is there, so it clears a deletion mark.
+    def link(record, qb_kind:, qb_id:, edit_sequence: nil, name: nil, external_guid: nil, time_modified: nil)
       kind = qb_kind.to_s
       qb_id = qb_id.to_s
       raise ArgumentError, "link needs a qb_id" if qb_id.empty?
@@ -204,6 +207,9 @@ module QubeRails
           row.assign_attributes(qb_kind: kind, qb_id: qb_id, record_type: type, record_id: id)
           row.edit_sequence = edit_sequence unless edit_sequence.nil?
           row.name = name unless name.nil?
+          row.qb_time_modified = time_modified unless time_modified.nil?
+          row.qb_time_modified = nil if row.qb_id_changed? && time_modified.nil?
+          row.deleted_at = nil
           guid = external_guid.to_s
           if !guid.empty?
             row.external_guid = guid
@@ -242,6 +248,107 @@ module QubeRails
     # Why link writes nothing here now, or nil.
     def links_held_reason
       (Thread.current[HELD_LINKS] || {})[id]
+    end
+
+    # Saves one QuickBooks record's data (qb_data, as a sync page or a query answers it) to your
+    # record for it, in one transaction, and returns your record, or nil when it's skipped: links
+    # are held, its link waits for a check, or the data is older than what was saved or than its
+    # deletion (TimeModified before the saved one, or before deleted_at). README, "Saving a sync".
+    #
+    # Your record is the one linked to its id here, else the one record in same_name (your records
+    # with its name) no link holds, else same_name.new. The block fills it; :skip skips it. Without
+    # same_name an unlinked record is yielded as nil, and the block returns a new one to save.
+    # Then it's saved and linked with its EditSequence, name and TimeModified.
+    # links: a page's rows from links_by_qb_id, to save a lookup per record.
+    def import_record(qb_kind, qb_data, same_name: nil, links: nil)
+      kind = qb_kind.to_s
+      qb_id = self.class.qb_id_of(qb_data)
+      raise ArgumentError, "import_record needs qb_data with a list_id or txn_id" if qb_id.empty?
+      return held_skip(kind, qb_id) if links_held_reason
+
+      modified = self.class.qb_time(qb_data["time_modified"])
+      transaction(requires_new: true) do
+        row = links ? links[qb_id] : family_link(kind, qb_id)
+        next nil if older_than_saved?(row, modified)
+
+        record = (row && row.record) || unclaimed_record(same_name) || (same_name && same_name.new)
+        given = yield(record)
+        record ||= given if given.is_a?(ActiveRecord::Base)
+        next nil if given == :skip || record.nil?
+
+        record.save!
+        link(record, qb_kind: kind, qb_id: qb_id, edit_sequence: qb_data["edit_sequence"],
+                     name: self.class.name_of(qb_data), time_modified: modified)
+        record
+      end
+    end
+
+    # Marks the QuickBooks record gone (an entry of a deleted notification: its list_id or txn_id,
+    # and time_deleted) deleted on this connection, in one transaction: its link, or a bare new one,
+    # loses your record and keeps deleted_at, so data modified before it is skipped from then on.
+    # The block gets the record it held (not called for none); :skip undoes it all. With since (the
+    # sync's start), a record made since then under the same name (re-added in QuickBooks, so a
+    # new ListID) gives its values and link back to the old one, and goes. Returns the old record.
+    def delete_record(qb_kind, gone, since: nil)
+      kind = qb_kind.to_s
+      qb_id = self.class.qb_id_of(gone)
+      raise ArgumentError, "delete_record needs an entry with a list_id or txn_id" if qb_id.empty?
+      return held_skip(kind, qb_id) if links_held_reason
+
+      deleted_at = self.class.qb_time(gone["time_deleted"]) || Time.now
+      # Its own savepoint, so false (Rollback) undoes it inside the job's transaction too.
+      transaction(requires_new: true) do
+        row = family_link(kind, qb_id) || quickbooks_records.build(qb_kind: kind, qb_id: qb_id)
+        next nil if deletion_older?(row, deleted_at)
+        # A link waiting for its check or your review is LinkCheck's to settle, as its pages are.
+        next nil if row.persisted? && (row.stale_since || row.review_since)
+
+        record = row.record
+        name = row.name || self.class.name_of(gone)
+        row.assign_attributes(record_type: nil, record_id: nil, deleted_at: deleted_at, name: name,
+                              stale_since: nil, missing_since: nil, review_since: nil, review_name: nil)
+        row.save!
+        next nil unless record
+        raise ActiveRecord::Rollback if block_given? && yield(record) == :skip
+
+        take_back_twin(row, record, since) if since
+        record
+      end
+    end
+
+    # This connection's links for qb_ids in kind's family, current or not, by qb_id: one query.
+    def links_by_qb_id(qb_kind, qb_ids)
+      family = QuickbooksRecord.family_for(qb_kind)
+      ids = qb_ids.map(&:to_s).reject(&:empty?).uniq
+      return {} if ids.empty?
+
+      quickbooks_records.where(list: family, qb_id: ids).to_a.index_by(&:qb_id)
+    end
+
+    # A record's ListID, else its TxnID, as text.
+    def self.qb_id_of(data)
+      return "" unless data.is_a?(Hash)
+
+      list_id = data["list_id"].to_s
+      list_id.empty? ? data["txn_id"].to_s : list_id
+    end
+
+    # The name a link keeps: FullName, else Name, else RefNumber.
+    def self.name_of(data)
+      [data["full_name"], data["name"], data["ref_number"]].find { |value| !value.to_s.empty? }
+    end
+
+    # A QuickBooks time (with its offset) as an instant, or nil.
+    def self.qb_time(value)
+      return value if value.nil? || value.is_a?(Time) || value.is_a?(ActiveSupport::TimeWithZone)
+
+      Time.iso8601(value.to_s)
+    rescue ArgumentError
+      begin
+        Time.parse(value.to_s)
+      rescue ArgumentError
+        nil
+      end
     end
 
     # Made before the customer last switched this connection to another company file: the old file's.
@@ -400,6 +507,80 @@ module QubeRails
     end
 
     private
+
+    # This connection's link for that id in kind's family, in any state.
+    def family_link(kind, qb_id)
+      quickbooks_records.lock.find_by(list: QuickbooksRecord.family_for(kind), qb_id: qb_id)
+    end
+
+    def held_skip(kind, qb_id)
+      QubeRails.logger.info("QuBe Sync: connection #{id}: skipped #{kind} #{qb_id}: #{links_held_reason}")
+      nil
+    end
+
+    # Data to skip: its link waits for a check, or it was modified before the deletion or the data
+    # saved (a tie is saved). Data modified after a deletion revives the id (QuickBooks doesn't
+    # reuse ListIDs, so it shouldn't happen). A link the check found missing takes any data.
+    def older_than_saved?(row, modified)
+      return false if row.nil?
+      return true if row.stale? || row.under_review?
+      return modified.nil? || modified < row.deleted_at if row.deleted?
+      return false if row.missing? || row.qb_time_modified.nil? || modified.nil?
+
+      modified < row.qb_time_modified
+    end
+
+    # A deletion older than the data saved since (the id re-added), or than the one marked already.
+    def deletion_older?(row, deleted_at)
+      return deleted_at <= row.deleted_at if row.deleted?
+
+      !row.qb_time_modified.nil? && deleted_at < row.qb_time_modified
+    end
+
+    # The one record in same_name that isn't in use, or nil.
+    def unclaimed_record(same_name)
+      return nil if same_name.nil?
+
+      found = same_name.limit(2).to_a
+      found.size == 1 && !in_use?(found.first) ? found.first : nil
+    end
+
+    # Linked on another connection (another company file's), or current here.
+    def in_use?(record)
+      type, record_id = self.class.key_for(record)
+      links = QuickbooksRecord.where(record_type: type, record_id: record_id)
+      links.where.not(connection_id: id).exists? || links.where(connection_id: id).current.exists?
+    end
+
+    # The twin a sync made for a record deleted and re-added in QuickBooks: linked here since the
+    # sync started, in the same family, with the deleted one's name. record takes its values and its
+    # link, and the twin goes. Something that refers to the twin keeps both, and that's logged.
+    def take_back_twin(row, record, since)
+      return if row.name.to_s.empty?
+
+      type, record_id = self.class.key_for(record)
+      return if record.destroyed?
+
+      twin_row = quickbooks_records.current.where(qb_kind: row.qb_kind, name: row.name, record_type: type)
+                                   .where.not(record_id: record_id).where("created_at >= ?", since)
+                                   .order(:id).first
+      twin = twin_row && twin_row.record
+      return unless twin
+      # Only a record the sync made: without created_at, none is known to be.
+      return unless twin.respond_to?(:created_at) && twin.created_at && twin.created_at >= since
+
+      transaction(requires_new: true) do
+        values = twin.attributes.except(twin.class.primary_key, "created_at", "updated_at")
+        twin.destroy!
+        record.update!(values)
+        twin_row.update!(record_type: type, record_id: record_id)
+      end
+      QubeRails.logger.info("QuBe Sync: connection #{id}: #{type} #{record_id} took #{row.qb_kind} " \
+                            "#{twin_row.qb_id} back from #{twin.class.name} #{twin.id}")
+    rescue ActiveRecord::ActiveRecordError => e
+      QubeRails.logger.warn("QuBe Sync: connection #{id}: kept #{twin.class.name} #{twin.id} beside " \
+                            "#{type} #{record_id}: #{e.class}")
+    end
 
     def own_links(record)
       type, id = self.class.key_for(record)

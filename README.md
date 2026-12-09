@@ -546,7 +546,7 @@ employees and other names share one, every item type shares another, each other 
 classes, terms...) has its own, and the same counter value turns up in several families.
 TxnIDs are kept per transaction type. Pass `name:` (a list record's FullName, a transaction's
 RefNumber): after a company file change a found id is kept only when it still has that name.
-Only current links are read; stale, missing and under-review ones aren't.
+Only current links are read; stale, missing, under-review and deleted ones aren't.
 
 ```ruby
 connection.link(customer, qb_kind: "customer", qb_id: list_id, edit_sequence: "171", name: "Riverbend Electric")
@@ -754,8 +754,10 @@ end
 - `ref` is `quickbooks_ref`: the record's ListID on the run's connection, else its name.
   `qb_kind:` is the QuickBooks kind the link is kept under: a type (`customer`,
   `item_service`), or a family that matches the one linked type in it (`item`).
-  `required: true` raises `MissingReference` before anything is sent. `qb_id` and `qb_guid` send
-  a record's linked id or GUID.
+  `required: true` raises `MissingReference` before anything is sent. `linked: true` is for a
+  record that must already be in QuickBooks, such as an item your app imports from it: it sends
+  only the ListID, and raises `MissingReference` while the record isn't linked, so the run never
+  adds or guesses one by name. `qb_id` and `qb_guid` send a record's linked id or GUID.
 - `each` maps a has-many, its paths relative to the row. `root: :record` reads from the record.
 - `adds` asks the run to add a record QuickBooks has none of by its name, until it's linked.
 - The input leaves out nils.
@@ -823,6 +825,75 @@ lock: one whose reference isn't the run's, or whose `connection_id` isn't its co
 skipped and logged; a notification is taken once; anything else only when its revision is newer
 than the last applied. Handlers see `record`, `run` and `connection`. A handler you don't write
 logs.
+
+### Saving a sync
+
+A `pull_changes` run sends pages of QuickBooks records, then the ones deleted. Include
+`QubeRails::Sync` and the engine keeps the rules for saving them; you write what's your app's:
+
+```ruby
+# app/services/quickbooks_desktop/sync_customers.rb
+module QuickbooksDesktop
+  class SyncCustomers < QubeRails::Operation
+    include QubeRails::Sync
+    workflow "pull_changes"
+
+    # Optional: your records of this kind under its QuickBooks name. The one no link holds (made
+    # before QuBe Sync) is adopted; else a new one is built from this scope.
+    def same_name(qb_kind, qb_data)
+      record.customers.where(name: qb_data["full_name"])
+    end
+
+    # Required: fill the record from qb_data. The engine saves and links it. :skip skips it.
+    def import(qb_kind, qb_data, customer)
+      customer.assign_attributes(name: qb_data["full_name"], email: qb_data["email"])
+    end
+
+    # Optional: what a deletion means. The link is already marked deleted. :skip undoes it.
+    def deleted(qb_kind, customer)
+      customer.update!(active: false)
+    end
+  end
+end
+```
+
+- **A page** (`data.kind`, `data.records`): each record goes through `import_one(qb_kind, qb_data)`.
+  Your record is the one linked to its ListID (or TxnID) on this connection, else the one record in
+  `same_name` no link holds (linked on another connection, or current here, counts as held), else
+  `same_name.new`. Each company file keeps records of its own. Without `same_name`, `import` gets
+  nil for an unlinked record and returns a new one to save. Only `:skip` skips a record (`false`,
+  what an assignment can return, saves it). A ListID twice in a page is taken once, as its last.
+- **Older data is skipped**: its `TimeModified` is before the one saved (a tie is saved), or before
+  the record's deletion. So are records whose link waits for its check or your review after a
+  company file change, and their deletions. A link the check found missing takes any data.
+- **A deletion** (`data.lists`, `data.transactions`, each by its `type`): `delete_one(qb_kind, gone)`
+  marks the link deleted (`deleted_at`, the entry's `time_deleted`) and drops your record from it,
+  or keeps a bare mark when nothing was linked yet. Data modified before it is skipped from then on;
+  data modified after it (the same ListID back, which QuickBooks doesn't do) links again.
+- **Deleted and re-added in one sync**: QuickBooks gives the re-added record a new ListID, and its
+  page made a new record (the twin). The deletion gives the old record the twin's values and link,
+  and destroys the twin: one linked on this connection since the run started, of the same kind,
+  same model and same name, and created since then (a model without `created_at` never has a
+  twin). If the twin can't go (something refers to it), both stay, logged.
+- **An old company file's run** saves nothing. While any of the connection's links wait for
+  their check or your review, or when one of the run's records failed to import, `ended` deletes
+  the sync mark, so the next sync starts over (`last_synced_at` is nil). Every `pull_changes`
+  operation on a connection shares that mark.
+
+Each record is its own transaction (a savepoint inside the run's lock). One that fails (a
+validation, your `import` raising) is logged and counted on the run (`import_failures`), and the
+page's others are saved. Without a sync run (a
+`stream_query`, say), call the same pieces on the connection:
+
+```ruby
+connection.import_record("customer", qb_data, same_name: account.customers.where(name: qb_data["full_name"])) do |customer|
+  customer.email = qb_data["email"]
+end                                                     # => the record, or nil when skipped
+connection.delete_record("customer", gone, since: started_at) { |customer| customer.update!(active: false) }
+```
+
+`TimeModified` is QuickBooks' wall-clock time with a fixed offset, so in the hour after the clocks
+go back an edit can be stamped before an older one, and is skipped until the record changes again.
 
 ## Plain requests
 
@@ -1570,7 +1641,7 @@ tables once nothing reads them.
 
 From qube_rails 0.3.x: `bundle update qube_rails`, then `bin/rails qube_rails:install:migrations`
 and `bin/rails db:migrate` for `qube_quickbooks_records.external_guid` (nullable; existing links
-read nil until they're linked again by `link_added`). If your operations computed a GUID, sent it
+read nil until they're linked again by `link_added`), `qb_time_modified` and `deleted_at`. If your operations computed a GUID, sent it
 on their adds or kept it themselves, drop that: the run stamps the add and `link_added` keeps
 what it stamped. An operation says which records the signed-in account owns with `records_for(account)`. Your `connection_events` class
 and its config line keep working. Without hooks of your own, you can delete both. If your page

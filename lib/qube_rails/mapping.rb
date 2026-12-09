@@ -72,12 +72,17 @@ module QubeRails
       end
 
       # The record at `to` as a reference: its ListID on the run's connection, else its name.
-      def ref(path, to:, qb_kind:, name: nil, required: false, root: nil)
+      # linked: true sends only the ListID, for a record that must already be in QuickBooks
+      # (one your app imports from it): one that isn't linked raises MissingReference.
+      def ref(path, to:, qb_kind:, name: nil, required: false, linked: false, root: nil)
+        raise ArgumentError, "QuBe Sync: #{path}: a linked ref is sent by its ListID, not a name" if linked && name
+
         key = path.split(".").last
         owner = ->(mapping, row) { Mapping.dig(mapping.scope(row, root), to) }
         add(path, link: owner) do |mapping, row|
           record = owner.call(mapping, row)
           value = mapping.quickbooks_ref(record, qb_kind: qb_kind, name: name && Mapping.dig(record, name))
+          raise MissingReference, "#{key}: #{to} isn't linked to QuickBooks yet" if value.nil? && linked && record
           if value.nil? && required
             raise MissingReference, "#{key}: #{to} has no QuickBooks link and no name"
           end

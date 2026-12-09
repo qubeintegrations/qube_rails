@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-09)
 
-Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: one nullable column,
-`qube_quickbooks_records.external_guid`, and `qube_quickbooks_records.kind` renamed `qb_kind`.
+Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: four nullable columns
+(`qube_quickbooks_records.external_guid`, `qb_time_modified` and `deleted_at`, and
+`qube_runs.import_failures`), and `qube_quickbooks_records.kind` renamed `qb_kind`. The rename
+breaks 0.3.x processes still running against the database, so deploy without overlap.
 
 ### Changed
 
@@ -32,6 +34,22 @@ Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: one nu
 
 ### New
 
+- `QubeRails::Sync` (README "Saving a sync"): an operation that includes it saves a
+  `pull_changes` sync's pages and deletions. It writes `import(qb_kind, qb_data, record)`
+  (`:skip` skips) and may write `same_name(qb_kind, qb_data)` and `deleted(qb_kind, record)`
+  (`:skip` undoes it). A record that fails to import is logged and counted on the run
+  (`qube_runs.import_failures`), and the page's others are saved. The engine finds
+  the linked record or adopts the one unclaimed by name, skips data whose `TimeModified` is before
+  the saved one or the deletion's, keeps a deleted id as a bare mark, takes back the twin of a record
+  deleted and re-added in one sync, saves nothing for an old company file's run, and starts the next
+  sync over while links wait for their check or review, or after a failed import.
+  - `Connection#import_record(qb_kind, qb_data, same_name: nil, links: nil) { |record| }` and
+    `#delete_record(qb_kind, gone, since: nil) { |record| }`, each in its own transaction, for a sync
+    that isn't a run; `#links_by_qb_id(qb_kind, qb_ids)`.
+  - `Connection#link` takes `time_modified:` and clears a deletion mark.
+  - `QuickbooksRecord#deleted?` and the `deleted` scope; `current` leaves deleted links out. A
+    company file change drops deletion marks (they're the old file's).
+  - Migration `AddQubeQuickbooksRecordSyncColumns`.
 - Declared operations (README "Declared operations"): an operation declares its workflow
   (`workflow`, which sets `WORKFLOW` and `SLUG`), the QuickBooks operation it sends (`sends`),
   its model (`model`, how a run finds its record, with `includes:`), its input in a `mapping`
@@ -39,7 +57,8 @@ Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: one nu
   operation's), and what each ending does (`on`, with `link:`, `update:` for the record's
   columns, and `call:`). Every ref is linked back from a `records` notification or an ending. A
   `QubeRails::Mapping` subclass can be shared with `mapping Klass`. Operations that write `input`
-  and their handlers keep working.
+  and their handlers keep working. `ref ..., linked: true` is for a record that must already be
+  in QuickBooks: it's sent by its ListID only, and one that isn't linked raises `MissingReference`.
 - An add's link keeps its `external_guid`, so an app never makes, sends or stores a GUID itself.
   QuBe Sync stamps every add unless its params carry one, and QuickBooks echoes it on the record
   it added (an ending's `output.record.external_guid`). `resolve_transaction` takes it to tell

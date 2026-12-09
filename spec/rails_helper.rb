@@ -18,6 +18,7 @@ CreateQubeRequests.new.migrate(:up)
 AddQubeConnectionTypeAndRunHeadline.new.migrate(:up)
 AddQubeCompanyFileChange.new.migrate(:up)
 AddQubeQuickbooksRecordExternalGuid.new.migrate(:up)
+AddQubeQuickbooksRecordSyncColumns.new.migrate(:up)
 RenameQubeQuickbooksRecordsKind.new.migrate(:up)
 
 Dir[File.expand_path("support/**/*.rb", __dir__)].sort.each { |f| require f }

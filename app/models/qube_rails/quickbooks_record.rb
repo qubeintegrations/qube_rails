@@ -15,7 +15,8 @@ module QubeRails
   # A row with stale_since is the old company file's, after connection.company_file_changed, until
   # QubeRails::LinkCheck looks it up on the new file; one with missing_since wasn't there; one with
   # review_since was, under another name (review_name), and waits for Connection#confirm_link or
-  # #reject_link. None of them is used: every reader takes current.
+  # #reject_link. One with deleted_at is a bare mark of a deletion (Connection#delete_record), and
+  # qb_time_modified is the TimeModified of the data a sync saved. None of them is used: every reader takes current.
   class QuickbooksRecord < ApplicationRecord
     self.table_name = "qube_quickbooks_records"
 
@@ -26,18 +27,23 @@ module QubeRails
 
     before_validation { self.list = self.class.family_for(qb_kind) }
 
-    scope :current, -> { where(stale_since: nil, missing_since: nil, review_since: nil) }
+    scope :current, -> { where(stale_since: nil, missing_since: nil, review_since: nil, deleted_at: nil) }
     scope :stale, -> { where.not(stale_since: nil) }
     scope :missing, -> { where.not(missing_since: nil) }
     scope :under_review, -> { where.not(review_since: nil) }
+    scope :deleted, -> { where.not(deleted_at: nil) }
 
     def stale?
       !stale_since.nil?
     end
 
-    # Used: not stale, missing or under review.
+    # Used: not stale, missing, under review or deleted.
     def current?
-      stale_since.nil? && missing_since.nil? && review_since.nil?
+      stale_since.nil? && missing_since.nil? && review_since.nil? && deleted_at.nil?
+    end
+
+    def deleted?
+      !deleted_at.nil?
     end
 
     def missing?

@@ -183,6 +183,8 @@ module QubeRails
     # each sync's since goes, and runs from before now stop counting (SyncStatus).
     def forget_company_file(event)
       now = Time.now
+      # A deletion mark is the old file's alone: the new one may have that id.
+      QuickbooksRecord.where(connection_id: connection.id).deleted.delete_all
       # Missing ones too: a switch back to the file that has them gets them back.
       QuickbooksRecord.where(connection_id: connection.id)
                       .update_all(stale_since: now, missing_since: nil, review_since: nil, review_name: nil)

@@ -125,6 +125,31 @@ RSpec.describe QubeRails::Mapping do
         .to raise_error(ArgumentError, /one of from:, method:/)
     end
 
+    it "sends a linked ref by its ListID only, and refuses a record that isn't linked" do
+      op = Class.new(QubeRails::Operation) do
+        workflow "add_transaction", slug: "linked_items"
+        sends "invoice.create"
+        mapping do
+          each "invoice_line_add", from: "lines" do
+            ref "item_ref", to: "item", qb_kind: "item", linked: true
+          end
+        end
+      end
+
+      expect { op.new(invoice, run).input }
+        .to raise_error(QubeRails::MissingReference, "item_ref: item isn't linked to QuickBooks yet")
+
+      connection.link(signs, qb_kind: "item_service", qb_id: "80000002-1")
+      # The line without an item sends none.
+      expect(op.new(invoice, run).input[:params][:invoice_line_add])
+        .to eq([{ item_ref: { list_id: "80000002-1" } }, {}])
+    end
+
+    it "refuses a linked ref with a name" do
+      expect { Class.new(described_class) { ref "item_ref", to: "item", qb_kind: "item", name: "name", linked: true } }
+        .to raise_error(ArgumentError, /sent by its ListID/)
+    end
+
     it "raises MissingReference for a required ref with neither a link nor a name" do
       invoice.update!(customer: nil)
 

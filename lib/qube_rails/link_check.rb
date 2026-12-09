@@ -220,7 +220,7 @@ module QubeRails
     end
 
     def self.kind_links(connection)
-      connection.stale_links.where(qb_kind: self::KIND)
+      connection.stale_links.where(qb_kind: self::KIND, deleted_at: nil)
     end
 
     def self.id_key
