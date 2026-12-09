@@ -62,7 +62,7 @@ module QubeRails
     def self.start(connection)
       return [] unless connection.connected? && !connection.qube_id.to_s.empty?
 
-      kinds = connection.stale_links.distinct.pluck(:kind).sort
+      kinds = connection.stale_links.distinct.pluck(:qb_kind).sort
       unqueryable, queryable = kinds.partition { |kind| id_param(kind).nil? }
       unqueryable.each { |kind| keep_missing(connection, kind) }
       queryable.filter_map do |kind|
@@ -172,7 +172,7 @@ module QubeRails
     # reported like a checked batch.
     def self.keep_missing(connection, kind)
       links = connection.transaction do
-        rows = connection.stale_links.where(kind: kind).lock.to_a
+        rows = connection.stale_links.where(qb_kind: kind).lock.to_a
         now = Time.now
         rows.each { |link| link.update!(stale_since: nil, missing_since: now) }
       end
@@ -187,7 +187,7 @@ module QubeRails
                             "#{found} found (#{result[:review].size} to review), " \
                             "#{result[:missing].size} missing")
       QubeRails.config.connection_events_class.new(connection).links_checked(
-        kind: kind, found: found, relinked: result[:relinked], review: result[:review],
+        qb_kind: kind, found: found, relinked: result[:relinked], review: result[:review],
         missing: result[:missing], stale_left: connection.stale_links.count
       )
     end
@@ -220,7 +220,7 @@ module QubeRails
     end
 
     def self.kind_links(connection)
-      connection.stale_links.where(kind: self::KIND)
+      connection.stale_links.where(qb_kind: self::KIND, deleted_at: nil)
     end
 
     def self.id_key
@@ -310,7 +310,7 @@ module QubeRails
       result = { relinked: [], review: [], missing: [] }
       now = Time.now
       # A link given up on (missing) that this answer finds is found after all.
-      unsettled = connection.quickbooks_records.where(kind: self.class::KIND)
+      unsettled = connection.quickbooks_records.where(qb_kind: self.class::KIND)
                             .where("stale_since IS NOT NULL OR missing_since IS NOT NULL")
       asked.each do |qb_id|
         link = unsettled.lock.find_by(qb_id: qb_id) # locked, as keep_missing and link do

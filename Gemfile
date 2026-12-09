@@ -40,5 +40,6 @@ end
 # The dummy app serves the engine's assets (qube_rails/question.js, qube_rails.css) through Propshaft.
 gem "propshaft"
 gem "rake"
-gem "rspec-rails"
+# Unbounded, Bundler picks rspec-rails 2.0.1 on Rails 7.0.
+gem "rspec-rails", ">= 6.0"
 gem "webmock"

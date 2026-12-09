@@ -107,8 +107,8 @@ module QubeRails
     # name (kept); review: found under another name ({link:, record:, old_name:, new_name:}), unused
     # until you ask the customer and call confirm_link or reject_link; missing: not found, kept
     # unused (review a missing transaction before it's sent again). stale_left: 0 once all are done.
-    def links_checked(kind:, found:, relinked:, review:, missing:, stale_left:)
-      QubeRails.logger.info("QuBe Sync: connection #{connection.id}: #{kind} links checked on its company file: " \
+    def links_checked(qb_kind:, found:, relinked:, review:, missing:, stale_left:)
+      QubeRails.logger.info("QuBe Sync: connection #{connection.id}: #{qb_kind} links checked on its company file: " \
                             "#{found} found (#{review.size} to review), #{missing.size} missing, " \
                             "#{stale_left} still to check")
     end
@@ -183,6 +183,8 @@ module QubeRails
     # each sync's since goes, and runs from before now stop counting (SyncStatus).
     def forget_company_file(event)
       now = Time.now
+      # A deletion mark is the old file's alone: the new one may have that id.
+      QuickbooksRecord.where(connection_id: connection.id).deleted.delete_all
       # Missing ones too: a switch back to the file that has them gets them back.
       QuickbooksRecord.where(connection_id: connection.id)
                       .update_all(stale_since: now, missing_since: nil, review_since: nil, review_name: nil)

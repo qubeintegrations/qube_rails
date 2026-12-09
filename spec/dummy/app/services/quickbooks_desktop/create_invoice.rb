@@ -7,8 +7,8 @@ module QuickbooksDesktop
     adds_to_quickbooks
 
     # The start route's lookup, scoped to the signed-in account.
-    def self.find_for_start(controller, id)
-      controller.current_account.invoices.find(id)
+    def self.find_for_start(account, id)
+      account.invoices.find(id)
     end
 
     def self.find_record(id)
@@ -31,8 +31,7 @@ module QuickbooksDesktop
     def ended(event)
       self.class.calls << [:ended, event.outcome, run.id, connection.id]
       record.update!(status: "sent")
-      txn = event.dig("output", "record") || {}
-      connection.link(record, kind: "invoice", qb_id: txn["txn_id"], name: txn["ref_number"]) if txn["txn_id"]
+      link_added(event, qb_kind: "invoice")
     end
 
     def failed(event)

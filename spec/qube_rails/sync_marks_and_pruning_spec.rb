@@ -44,7 +44,7 @@ RSpec.describe "Sync marks and pruning" do
       old_going = travel_to(40.days.ago) { make_run(invoice, connection) }
       recent = travel_to(2.days.ago) { make_run(invoice, connection).tap { |r| r.update!(state: "completed", ended_at: Time.current) } }
       QubeRails::Notification.create!(run: old_done, delivery_id: "d-1")
-      connection.link(invoice, kind: "invoice", qb_id: "TXN-1")
+      connection.link(invoice, qb_kind: "invoice", qb_id: "TXN-1")
 
       QubeRails::PruneRunsJob.perform_now
 

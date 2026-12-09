@@ -17,14 +17,14 @@ module QubeRails
   #       end
   #
   #       def ended(event)
-  #         txn = event.dig("output", "record") || {}
-  #         connection.link(record, kind: "invoice", qb_id: txn["txn_id"],
-  #                                 edit_sequence: txn["edit_sequence"], name: txn["ref_number"])
+  #         link_added(event, qb_kind: "invoice") # its TxnID, and the external_guid the run stamped
   #       end
   #     end
   #   end
   #
   #   run = QuickbooksDesktop::CreateInvoice.start(invoice, connection)
+  #
+  # Or declare it: workflow, sends, a mapping block and on (QubeRails::Mapping).
   #
   # Each run is a row in qube_runs (QubeRails::Run), written before the run starts, and its
   # webhook URL is QUBE_WEBHOOK_URL/runs/<run id>, so the webhook job hands each event back to the
@@ -260,14 +260,96 @@ module QubeRails
     end
     private_class_method :made_by_qube_sync?
 
-    # Your record for a start button's id (start_operation_path), which comes from the URL: find
-    # it through the signed-in account, or one customer starts another's. Unwritten, it raises.
-    #   def self.find_for_start(controller, id)
-    #     controller.current_user.account.invoices.find(id)
+    # The workflow the operation starts, and its slug (config.operations' key), which defaults to
+    # the class's name: workflow "add_transaction" in CreateInvoice is SLUG "create_invoice".
+    def self.workflow(key, slug: nil)
+      const_set(:WORKFLOW, key)
+      const_set(:SLUG, slug || name.to_s.split("::").last.gsub(/([A-Z\d]+)([A-Z][a-z])/, '\\1_\\2')
+                                     .gsub(/([a-z\d])([A-Z])/, '\\1_\\2').downcase)
+    end
+
+    # The record's model, and what to load with it: how a run finds its record again.
+    #   model Invoice, includes: { lines: :item }
+    def self.model(klass, includes: nil)
+      @model = klass
+      @model_includes = includes
+    end
+
+    # The QuickBooks operation the run sends, when the workflow takes one with its body
+    # (add_transaction's operation and params): the input is { operation:, params: mapping }.
+    #   sends "invoice.create"
+    def self.sends(operation, body: "params", key: "operation")
+      @sends = { operation: operation, body: body.to_sym, key: key.to_sym }
+    end
+
+    def self.sent
+      return @sends if defined?(@sends)
+
+      superclass.respond_to?(:sent) ? superclass.sent : nil
+    end
+
+    # How the record maps to the input and back (QubeRails::Mapping): a block, which becomes this
+    # class's Mapping, or a Mapping subclass two operations share.
+    #   mapping do
+    #     field "txn_date", from: "issued_at", as: :date
     #   end
-    def self.find_for_start(_controller, id)
-      raise NotImplementedError, "#{name}.find_for_start(controller, #{id.inspect}) isn't written: find the " \
-                                 "record through the signed-in account"
+    def self.mapping(klass = nil, &block)
+      if block
+        remove_const(:Mapping) if const_defined?(:Mapping, false)
+        klass = const_set(:Mapping, Class.new(QubeRails::Mapping))
+        klass.class_eval(&block)
+      end
+      @mapping = klass if klass
+      return @mapping if defined?(@mapping)
+
+      superclass.respond_to?(:mapping) ? superclass.mapping : nil
+    end
+
+    # What an ending does, after the mapping links its refs: link: the kind an add's TxnID is
+    # linked under (link_added), or { qb_kind:, qb_id:, edit_sequence: } read from the event's
+    # paths; then update: the record's columns, each from the event's path
+    # ("output.record.ref_number"), { from:, as: }, or { method: :name } given the event; then
+    # call: the operation's methods, given the event.
+    #   on "added", link: "invoice", update: { number: "output.record.ref_number" }
+    def self.on(outcome, link: nil, update: {}, call: [])
+      check_link(outcome, link) if link.is_a?(Hash)
+      own_endings[outcome.to_s] = { link: link, update: update.to_h, call: Array(call) }
+    end
+
+    def self.check_link(outcome, link)
+      unknown = link.keys.map(&:to_sym) - %i[qb_kind qb_id edit_sequence]
+      missing = %i[qb_kind qb_id].reject { |key| link[key] }
+      return if unknown.empty? && missing.empty?
+
+      raise ArgumentError, "QuBe Sync: on #{outcome.to_s.inspect}: link: takes qb_kind:, qb_id: and " \
+                           "edit_sequence:#{unknown.empty? ? "" : ", not #{unknown.join(", ")}"}"
+    end
+    private_class_method :check_link
+
+    def self.endings
+      inherited = superclass.respond_to?(:endings) ? superclass.endings : {}
+      inherited.merge(own_endings)
+    end
+
+    def self.own_endings
+      @own_endings ||= {}
+    end
+    private_class_method :own_endings
+
+    # The records the signed-in account owns (config.current_account), as a relation: a start
+    # button's id (start_operation_path) comes from the URL, and is found only among them, or one
+    # customer starts another's. Unwritten, it raises.
+    #   def self.records_for(account)
+    #     account.invoices
+    #   end
+    def self.records_for(_account)
+      raise NotImplementedError, "#{name}.records_for(account) isn't written: return the records the " \
+                                 "signed-in account owns, e.g. account.invoices"
+    end
+
+    # The start button's record: records_for(account).find(id). An app may write its own instead.
+    def self.find_for_start(account, id)
+      records_for(account).find(id)
     end
 
     # In an operation that adds its record: the start route refuses one already in QuickBooks on
@@ -292,13 +374,29 @@ module QubeRails
                                  "find the record by the run's record_type"
     end
 
-    # The run's record: find_record when the operation writes one, else the run's own lookup.
+    # The run's record: find_record when the operation writes one, else its model's, else the
+    # run's own lookup.
     def self.record_for(run)
-      if method(:find_record).owner == QubeRails::Operation.singleton_class
-        run.record
-      else
+      if method(:find_record).owner != QubeRails::Operation.singleton_class
         find_record(run.record_id)
+      elsif model_class
+        scope = model_includes ? model_class.includes(model_includes) : model_class
+        scope.find_by(id: run.record_id)
+      else
+        run.record
       end
+    end
+
+    def self.model_class
+      return @model if defined?(@model)
+
+      superclass.respond_to?(:model_class) ? superclass.model_class : nil
+    end
+
+    def self.model_includes
+      return @model_includes if defined?(@model_includes)
+
+      superclass.respond_to?(:model_includes) ? superclass.model_includes : nil
     end
 
     attr_reader :record, :run
@@ -331,7 +429,20 @@ module QubeRails
     # whose RBS type is QubeWorkflows::AddTransaction::invoice_input (the workflow's module, then
     # <branch>_input, or input for a workflow whose input has no branches).
     def input
-      raise NotImplementedError, "#{self.class.name}#input isn't written yet"
+      raise NotImplementedError, "#{self.class.name}#input isn't written yet" unless mapped
+
+      sent = self.class.sent
+      tree = sent ? { sent[:key] => sent[:operation], sent[:body] => mapped.body } : mapped.body
+      adds = mapped.quickbooks_adds
+      tree[:adds] = adds unless adds.empty?
+      tree
+    end
+
+    # The operation's mapping (self.class.mapping) for this record and run, or nil.
+    def mapped
+      return @mapped if defined?(@mapped)
+
+      @mapped = self.class.mapping&.new(self)
     end
 
     # One of the run's webhooks, from the webhook job, as the qube_sync gem parsed it: a
@@ -375,14 +486,18 @@ module QubeRails
     # cancel_reason, ended_at: the qube_rails/run_status partial shows it), so these are for your
     # own records: an invoice marked sent, a sync's last-finished time.
     def notification(event)
+      mapped&.link_refs(event) if event["name"] == "records"
       log_event(event)
     end
 
     def ended(event)
+      mapped&.link_refs(event)
+      apply_ending(event)
       log_event(event)
     end
 
     def failed(event)
+      apply_ending(event)
       log_event(event)
     end
 
@@ -390,13 +505,46 @@ module QubeRails
     # this run's connection (connection.qb_id_for), else { full_name: name }, or nil when there's
     # neither. Refer by id where you can: a name can match another record, or none after a
     # rename.
-    #   customer_ref: quickbooks_ref(record.customer, kind: "customer", name: record.customer&.name)
-    def quickbooks_ref(app_record, kind:, name: nil)
-      list_id = app_record && connection.qb_id_for(app_record, kind: kind)
+    #   customer_ref: quickbooks_ref(record.customer, qb_kind: "customer", name: record.customer&.name)
+    def quickbooks_ref(app_record, qb_kind:, name: nil)
+      list_id = app_record && connection.qb_id_for(app_record, qb_kind: qb_kind)
       return { list_id: list_id } if list_id
       return nil if name.nil? || name.to_s.empty?
 
       { full_name: name }
+    end
+
+    # Links your record (record, unless you pass another) to the transaction an add's ending
+    # carries, on this run's connection: output.record's txn_id (a list add's list_id), its
+    # edit_sequence, its ref_number (or full_name) as the name, and its external_guid, the GUID
+    # the run stamped the add with and QuickBooks echoes on the record it added. Your app never
+    # makes or sends a GUID: qb_guid_for reads this one back for a resolve. Returns the row, or
+    # nil when the ending carries no added record (another outcome) or links are held.
+    #   link_added(event, qb_kind: "invoice") if event.outcome == "added"
+    def link_added(event, qb_kind:, app_record: record)
+      output = event["output"]
+      added = output.is_a?(Hash) ? output["record"] : nil
+      return nil unless added.is_a?(Hash)
+
+      qb_id = added["txn_id"].to_s.empty? ? added["list_id"] : added["txn_id"]
+      return nil if qb_id.to_s.empty?
+
+      connection.link(app_record, qb_kind: qb_kind, qb_id: qb_id, edit_sequence: added["edit_sequence"],
+                                  name: added["ref_number"] || added["full_name"],
+                                  external_guid: added["external_guid"])
+    end
+
+    # What this run's connection keeps for one of your transactions, as a resolve_transaction
+    # (or update) input takes it: { txn_id:, external_guid: }, each left out when there's none.
+    #   def input
+    #     { query: { operation: "time_tracking.query", params: { ... } },
+    #       **transaction_keys(record, qb_kind: "time_tracking") }
+    #   end
+    def transaction_keys(app_record, qb_kind:)
+      return {} unless app_record
+
+      { txn_id: connection.qb_id_for(app_record, qb_kind: qb_kind),
+        external_guid: connection.qb_guid_for(app_record, qb_kind: qb_kind) }.compact
     end
 
     # Links the QuickBooks records a run settled to the records of yours your block returns for
@@ -418,7 +566,7 @@ module QubeRails
         next unless app_record
 
         kind = entry["type"].to_s.empty? ? entry["kind"] : entry["type"]
-        row = connection.link(app_record, kind: kind, qb_id: entry["list_id"],
+        row = connection.link(app_record, qb_kind: kind, qb_id: entry["list_id"],
                                           edit_sequence: entry["edit_sequence"], name: entry["full_name"])
         linked << row if row
       end
@@ -469,6 +617,35 @@ module QubeRails
     end
 
     private
+
+    # An ending's `on`: its link, its update, then its calls.
+    def apply_ending(event)
+      ending = self.class.endings[event["outcome"].to_s] || { link: nil, update: {}, call: [] }
+      link_ending(event, ending[:link]) if ending[:link]
+      update_ending(event, ending[:update]) unless ending[:update].empty?
+      ending[:call].each { |name| send(name, event) }
+    end
+
+    def update_ending(event, columns)
+      record.update!(columns.to_h { |column, source| [column, ending_value(event, source)] })
+    end
+
+    def ending_value(event, source)
+      return send(source[:method], event) if source.is_a?(Hash) && source[:method]
+
+      path, as = source.is_a?(Hash) ? [source[:from], source[:as]] : [source, nil]
+      Mapping.event_value(event, path, as)
+    end
+
+    def link_ending(event, how)
+      return link_added(event, qb_kind: how) unless how.is_a?(Hash)
+
+      qb_id = Mapping.event_value(event, how[:qb_id])
+      return if qb_id.to_s.empty?
+
+      sequence = how[:edit_sequence] && Mapping.event_value(event, how[:edit_sequence])
+      connection.link(record, qb_kind: how[:qb_kind], qb_id: qb_id, edit_sequence: sequence)
+    end
 
     # Only a run's events and its notifications carry a reference: any other event posted to this
     # URL is skipped with the rest that aren't this run's.

@@ -1,11 +1,19 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-09)
 
-No migration.
+Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: four nullable columns
+(`qube_quickbooks_records.external_guid`, `qb_time_modified` and `deleted_at`, and
+`qube_runs.import_failures`), and `qube_quickbooks_records.kind` renamed `qb_kind`. The rename
+breaks 0.3.x processes still running against the database, so deploy without overlap.
 
 ### Changed
 
+- A link's QuickBooks kind is `qb_kind` everywhere: the `qube_quickbooks_records` column, a
+  link row's attribute, and the keyword of `Connection#link`, `qb_id_for`, `qb_guid_for`,
+  `find_linked`, `quickbooks_record`, `Operation#quickbooks_ref`, `link_added`,
+  `transaction_keys` and `ConnectionEvents#links_checked`. A webhook's `kind` fields are
+  unchanged.
 - `config.connection_events` is optional: it defaults to `"QubeRails::ConnectionEvents"`, the
   engine's own class, which applies each event and logs. An app that sets it keeps its class, and a
   name that isn't a class still raises on the first webhook. The webhook job, `LinkCheck` and
@@ -20,14 +28,60 @@ No migration.
   `qube-connection-status` and `qube-connection-stall` (`ui_classes` pieces `status` and `stall`).
   Its buttons are unchanged. A page that wrote the status or stall advice itself can drop it.
 - The storyboard shows `manage_connection` for each status and each stall reason.
+- Connect reads `new` and `simulated` as booleans (`ActiveModel::Type::Boolean`), so
+  `params: { new: true }` and `params: { simulated: true }` work, as do `"true"`, `"1"` and `1`.
+  A button that sends `new: 1` or `simulated: 1` keeps working. The README's buttons send `true`.
 
 ### New
 
+- `QubeRails::Sync` (README "Saving a sync"): an operation that includes it saves a
+  `pull_changes` sync's pages and deletions. It writes `import(qb_kind, qb_data, record)`
+  (`:skip` skips) and may write `same_name(qb_kind, qb_data)` and `deleted(qb_kind, record)`
+  (`:skip` undoes it). A record that fails to import is logged and counted on the run
+  (`qube_runs.import_failures`), and the page's others are saved. The engine finds
+  the linked record or adopts the one unclaimed by name, skips data whose `TimeModified` is before
+  the saved one or the deletion's, keeps a deleted id as a bare mark, takes back the twin of a record
+  deleted and re-added in one sync, saves nothing for an old company file's run, and starts the next
+  sync over while links wait for their check or review, or after a failed import.
+  - `Connection#import_record(qb_kind, qb_data, same_name: nil, links: nil) { |record| }` and
+    `#delete_record(qb_kind, gone, since: nil) { |record| }`, each in its own transaction, for a sync
+    that isn't a run; `#links_by_qb_id(qb_kind, qb_ids)`.
+  - `Connection#link` takes `time_modified:` and clears a deletion mark.
+  - `QuickbooksRecord#deleted?` and the `deleted` scope; `current` leaves deleted links out. A
+    company file change drops deletion marks (they're the old file's).
+  - Migration `AddQubeQuickbooksRecordSyncColumns`.
+- Declared operations (README "Declared operations"): an operation declares its workflow
+  (`workflow`, which sets `WORKFLOW` and `SLUG`), the QuickBooks operation it sends (`sends`),
+  its model (`model`, how a run finds its record, with `includes:`), its input in a `mapping`
+  block (`field`, `ref`, `qb_id`, `each`, `within`, `adds`; a field's `method:` or block is the
+  operation's), and what each ending does (`on`, with `link:`, `update:` for the record's
+  columns, and `call:`). Every ref is linked back from a `records` notification or an ending. A
+  `QubeRails::Mapping` subclass can be shared with `mapping Klass`. Operations that write `input`
+  and their handlers keep working. `ref ..., linked: true` is for a record that must already be
+  in QuickBooks: it's sent by its ListID only, and one that isn't linked raises `MissingReference`.
+- An add's link keeps its `external_guid`, so an app never makes, sends or stores a GUID itself.
+  QuBe Sync stamps every add unless its params carry one, and QuickBooks echoes it on the record
+  it added (an ending's `output.record.external_guid`). `resolve_transaction` takes it to tell
+  candidates apart (reference numbers aren't unique, and time entries have none).
+  - `Connection#link` takes `external_guid:`. Linked again with another id and none, the row's
+    GUID is dropped.
+  - `Connection#qb_guid_for(record, qb_kind:)` reads it back, from the same link `qb_id_for` reads
+    (per connection and kind), or nil.
+  - `Operation#link_added(event, qb_kind:, app_record: record)` links the added record's `txn_id`
+    (a list add's `list_id`), `edit_sequence`, `ref_number` (or `full_name`) and `external_guid`
+    from `output.record`, and returns the row (nil when the ending carries no record).
+  - `Operation#transaction_keys(app_record, qb_kind:)` gives `{ txn_id:, external_guid: }` for a
+    resolve or update input, each left out when it isn't kept.
+  - Migration `AddQubeQuickbooksRecordExternalGuid`.
 - `POST operations/:operation/:id` (`start_operation_path`, `QubeRails::StartsController`):
   a page's "Send to QuickBooks" button, with no controller of the app's.
   - The slug only selects among `config.operations` (404 otherwise, a plain request's too).
-  - The record comes from the operation's new `find_for_start(controller, id)`, whose base raises
-    `NotImplementedError` (it never falls back to `find_record`).
+  - The record comes from the operation's `find_for_start(account, id)`, given the signed-in
+    account (`config.current_account`). Its base is `records_for(account).find(id)`, so an
+    operation says which records the account owns (`account.invoices`), and an unwritten
+    `records_for` raises `NotImplementedError` (it never falls back to `find_record`). An
+    operation may write `find_for_start` itself. An earlier draft of 0.4.0 passed
+    the controller; 0.4.0 was never released with it, so there's no shim for that signature.
   - The connection is the signed-in account's one connected company file, or the one
     `connection_id` names among them.
   - An operation marked with the new `adds_to_quickbooks` macro (`adds_to_quickbooks?`) refuses

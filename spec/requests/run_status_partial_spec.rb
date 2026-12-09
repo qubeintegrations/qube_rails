@@ -64,7 +64,7 @@ RSpec.describe "The run status partial", type: :request do
     expect(page.at_css(".qube-run-status")).to be_nil # not sent
 
     travel_to(1.hour.ago) { make_run(invoice, connection).update!(state: "failed", ended_at: Time.now) }
-    connection.link(invoice, kind: "invoice", qb_id: "1F2-1")
+    connection.link(invoice, qb_kind: "invoice", qb_id: "1F2-1")
     status = page.at_css(".qube-run-status")
 
     expect(status["data-qube-sync-status"]).to eq("in_quickbooks")

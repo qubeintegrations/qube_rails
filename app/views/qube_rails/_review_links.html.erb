@@ -14,7 +14,7 @@
 <ul class="qube-review-links-list">
 <% links.each do |link| %>
 <% record = link.record %>
-<% words = if label && record then label.call(record) elsif record then record.model_name.human else link.kind.to_s.humanize end %>
+<% words = if label && record then label.call(record) elsif record then record.model_name.human else link.qb_kind.to_s.humanize end %>
 <li class="qube-review-link" id="qube-review-link-<%= link.id %>">
 <span class="qube-review-link-text"><%= QubeRails.t("connection.review_links.renamed", record: words, old_name: link.name.to_s, new_name: link.review_name.to_s) %></span>
 <%= button_to QubeRails.t("connection.review_links.same"), qube_rails.connection_confirm_link_path(connection, link),

@@ -55,12 +55,12 @@ Relative to where the engine is mounted (`"/"` above):
 
 | Route | What it does |
 | --- | --- |
-| `POST quickbooks/connections` | Connect, for the signed-in account (`current_account`). Sends its newest connection that isn't connected yet (`pending`, a connection set up again after a company file change included, or `setup_cancelled`) back through setup, so clicking Connect again doesn't pile up connections. Makes a new one (the row, then QuBe Sync's connection with the row's webhook URL and its type, then its `qube_id`, with an optional `name`) when the account has none of that type, or with `new=1`. A never-connected row no event has typed yet (`revision` nil; a row from before 0.2.1, which the migration labelled `realtime`) of another type is first asked about (`refresh_type!` with a short timeout and no retries, at most three, stopping at the first that gets no answer) and reused when QuBe Sync says it's of the type asked; one QuBe Sync typed is kept with `revision` 0, so it isn't asked again; if QuBe Sync can't say, that's logged and a new one is made. The type is the `type` param, `realtime` or `standard`, else `config.connection_type` (`"realtime"` by default, since workflows run only on realtime connections); any other `type` answers 422. The row keeps it as `connection_type`. Redirects (303) to the setup. With `simulated=1`, outside production, it makes a new connection to a simulated QuickBooks company file instead, connected as it's made, and redirects back: for testing with no Windows computer. In production that answers 404. |
+| `POST quickbooks/connections` | Connect, for the signed-in account (`current_account`). Sends its newest connection that isn't connected yet (`pending`, a connection set up again after a company file change included, or `setup_cancelled`) back through setup, so clicking Connect again doesn't pile up connections. Makes a new one (the row, then QuBe Sync's connection with the row's webhook URL and its type, then its `qube_id`, with an optional `name`) when the account has none of that type, or with `new: true` (read as a boolean: `true`, `"true"`, `"1"` and `1` all count). A never-connected row no event has typed yet (`revision` nil; a row from before 0.2.1, which the migration labelled `realtime`) of another type is first asked about (`refresh_type!` with a short timeout and no retries, at most three, stopping at the first that gets no answer) and reused when QuBe Sync says it's of the type asked; one QuBe Sync typed is kept with `revision` 0, so it isn't asked again; if QuBe Sync can't say, that's logged and a new one is made. The type is the `type` param, `realtime` or `standard`, else `config.connection_type` (`"realtime"` by default, since workflows run only on realtime connections); any other `type` answers 422. The row keeps it as `connection_type`. Redirects (303) to the setup. With `simulated: true`, outside production, it makes a new connection to a simulated QuickBooks company file instead, connected as it's made, and redirects back: for testing with no Windows computer. In production that answers 404. |
 | `POST quickbooks/connections/:id/onboarding` | One of the signed-in account's connections, back through setup, with its webhook URL brought up to date (or made at QuBe Sync, for a row QuBe Sync never answered). Another account's connection answers 404. |
 | `POST quickbooks/connections/:id/company_file` | "Use a different company file" for one of the signed-in account's connections: its webhook URL brought up to date, its links renewed (`POST /api/v2/connections/:id/onboarding-url`), and a redirect (303) to its `links.company_file`, QuBe Sync's page for switching it to another company file (its onboarding link if QuBe Sync gives none). A simulated connection, one QuBe Sync never answered, or another account's answers 404. |
 | `POST quickbooks/connections/:id/links/:link_id/confirm`, `.../reject` | One of the signed-in account's connections' links under review (found on the new company file under another name) settled from `qube_rails/review_links`: the same record (`Connection#confirm_link`) or not (`#reject_link`), then a redirect (303) back. One settled already (a second click, another tab) redirects back unchanged. Another account's connection, or a link on another connection, answers 404. |
 | `DELETE quickbooks/connections/:id` | Disconnects one of the signed-in account's connections: QuBe Sync deletes its connection (already gone counts), then the row goes, with its runs, requests and QuickBooks links. Refused while a run or request hasn't ended (the engine's own link checks aside: they go with it); another account's connection answers 404. Show its message with `render "qube_rails/error"`. |
-| `POST operations/:operation/:id` | `start_operation_path`: a page's "Send to QuickBooks" button. Starts that operation (a `config.operations` slug; any other, or a plain request's, answers 404) for the record its `find_for_start` finds, on the account's connected company file (or the one `connection_id` names), then redirects (303) back. Refusals go to `flash[:qube_rails_error]` ([Starting from a page](#starting-from-a-page)). Behind your sign-in and CSRF. |
+| `POST operations/:operation/:id` | `start_operation_path`: a page's "Send to QuickBooks" button. Starts that operation (a `config.operations` slug; any other, or a plain request's, answers 404) for the record its `find_for_start` finds (`records_for(account).find(id)`), on the account's connected company file (or the one `connection_id` names), then redirects (303) back. Refusals go to `flash[:qube_rails_error]` ([Starting from a page](#starting-from-a-page)). Behind your sign-in and CSRF. |
 | `POST webhooks/qube/runs/:id` | A run's webhooks. |
 | `POST webhooks/qube/connections/:id` | A connection's webhooks. |
 | `POST webhooks/qube/requests/:id` | A plain request's webhooks ([Plain requests](#plain-requests)). |
@@ -88,10 +88,10 @@ setup it started), and, once it has one, Connect another company file:
 <%= button_to "Connect QuickBooks Desktop", qube_rails.connections_path,
               form: { data: { turbo: false } } %>
 <%= button_to "Connect another company file", qube_rails.connections_path,
-              params: { new: 1, name: "Second file" }, form: { data: { turbo: false } } %>
+              params: { new: true, name: "Second file" }, form: { data: { turbo: false } } %>
 <% if Rails.env.development? %>
   <%= button_to "Connect a simulated QuickBooks (for testing)", qube_rails.connections_path,
-                params: { simulated: 1 } %>
+                params: { simulated: true } %>
 <% end %>
 ```
 
@@ -474,7 +474,7 @@ current). `links_checked` runs inside the answer's row lock: if it raises, the a
 back and the job's retry settles, reports and queues the next batch again. The next company file change
 starts the count again.
 
-After each batch, `links_checked(kind:, found:, relinked:, review:, missing:, stale_left:)` runs on
+After each batch, `links_checked(qb_kind:, found:, relinked:, review:, missing:, stale_left:)` runs on
 your class (by default it logs). `relinked` and `missing` are the links (`link.record` is your
 record); `review` is `{ link:, record:, old_name:, new_name: }` for each link held for review;
 `stale_left` is 0 once every check is done. Tell the customer what was found again, and ask about
@@ -530,8 +530,8 @@ module QuickbooksDesktop
     end
 
     # A batch of its stale links was looked up on the new file; stale_left is 0 once all are.
-    def links_checked(kind:, found:, relinked:, review:, missing:, stale_left:)
-      AccountMailer.quickbooks_links_checked(owner, connection, kind, review, missing).deliver_later
+    def links_checked(qb_kind:, found:, relinked:, review:, missing:, stale_left:)
+      AccountMailer.quickbooks_links_checked(owner, connection, qb_kind, review, missing).deliver_later
     end
   end
 end
@@ -546,22 +546,42 @@ employees and other names share one, every item type shares another, each other 
 classes, terms...) has its own, and the same counter value turns up in several families.
 TxnIDs are kept per transaction type. Pass `name:` (a list record's FullName, a transaction's
 RefNumber): after a company file change a found id is kept only when it still has that name.
-Only current links are read; stale, missing and under-review ones aren't.
+Only current links are read; stale, missing, under-review and deleted ones aren't.
 
 ```ruby
-connection.link(customer, kind: "customer", qb_id: list_id, edit_sequence: "171", name: "Riverbend Electric")
-connection.qb_id_for(customer, kind: "customer")       # => "80000001-1738310400", or nil
-connection.find_linked(list_id, kind: "customer")      # => your Customer, or nil
-connection.find_linked(entity_ref_list_id)             # any family; raises if the id is in several
-connection.quickbooks_record(list_id, kind: "item")    # => the row, with kind, edit_sequence and name
+connection.link(customer, qb_kind: "customer", qb_id: list_id, edit_sequence: "171", name: "Riverbend Electric")
+connection.qb_id_for(customer, qb_kind: "customer")       # => "80000001-1738310400", or nil
+connection.qb_guid_for(invoice, qb_kind: "invoice")       # => "{3F2504E0-4F89-11D3-9A0C-0305E82C3301}", or nil
+connection.find_linked(list_id, qb_kind: "customer")      # => your Customer, or nil
+connection.find_linked(entity_ref_list_id)                # any family; raises if the id is in several
+connection.quickbooks_record(list_id, qb_kind: "item")    # => the row, with qb_kind, edit_sequence and name
 ```
 
-A record has one id per kind on a connection; linking it again replaces it. One contact can be
+A record has one id per `qb_kind` on a connection; linking it again replaces it. One contact can be
 linked as a customer and as a vendor (two QuickBooks names, two ids). An id already linked in
 that family to another of your records moves to this one, and that's logged; linked again with
 another kind of the same family (an item converted from service to non-inventory), the row's
 kind changes. `qb_id_for` finds an item linked as `item_service` when asked for `item` or
 `item_non_inventory`, but never hands out a customer's id as a vendor's.
+
+An add's link also keeps its `external_guid`. QuBe Sync stamps every add with a fresh GUID
+unless the params carry one, and QuickBooks echoes it on the record it added (the ending's
+`output.record.external_guid`). `link_added` stores it with the TxnID, and `qb_guid_for` reads
+it back. `resolve_transaction` takes it to tell transactions apart: QuickBooks doesn't keep
+reference numbers unique, and time entries have none. So don't make or store a GUID yourself, and
+don't send `external_guid` on an add. Like the id, it's kept per connection and kind. Linked again
+with another id and no `external_guid:`, the row drops the old one.
+
+In a later run's input, an operation's `transaction_keys(record, qb_kind:)` gives both, as
+`resolve_transaction` (or an update) takes them: `{ txn_id:, external_guid: }`, leaving out
+whichever isn't kept.
+
+```ruby
+def input
+  { query: { operation: "time_tracking.query", params: { entity_filter: { list_id: worker_list_id } } },
+    **transaction_keys(record, qb_kind: "time_tracking") }
+end
+```
 
 ## Writing an operation
 
@@ -587,10 +607,10 @@ module QuickbooksDesktop
         operation: "invoice.create",
         params: {
           # Its ListID on this connection when it's linked, otherwise its name.
-          customer_ref: quickbooks_ref(record.customer, kind: "customer", name: record.customer&.name),
+          customer_ref: quickbooks_ref(record.customer, qb_kind: "customer", name: record.customer&.name),
           ref_number: record.number,
           invoice_line_add: record.lines.map { |line|
-            { item_ref: quickbooks_ref(line.item, kind: "item", name: line.item&.name), amount: line.total&.to_f }
+            { item_ref: quickbooks_ref(line.item, qb_kind: "item", name: line.item&.name), amount: line.total&.to_f }
           }
         }
       })
@@ -613,9 +633,9 @@ module QuickbooksDesktop
       link_references(event) { |path, entry| linked_record(path, entry) }
       return unless event.outcome == "added"
 
-      txn = event.dig("output", "record") || {}
-      connection.link(record, kind: "invoice", qb_id: txn["txn_id"],
-                              edit_sequence: txn["edit_sequence"], name: txn["ref_number"])
+      # Its TxnID, EditSequence and RefNumber, and the external_guid the run stamped the add
+      # with (output.record), kept on the connection. Send no external_guid of your own.
+      link_added(event, qb_kind: "invoice")
       record.update!(status: "sent")
     end
 
@@ -681,9 +701,81 @@ as it is, and refuses one that `failed`; one that's `realtime_required` it sends
 connection's row still says `standard` (it raises `RealtimeRequired` without calling QuBe Sync). (The gem's client also resends a start that got no
 answer twice itself, within 60 seconds, with the same key.)
 
+### Declared operations
+
+An operation whose input is a mapping of its record can declare it instead of writing `input`
+and its handlers. The engine builds the input and applies each ending:
+
+```ruby
+module QuickbooksDesktop
+  class CreateInvoice < QubeRails::Operation
+    workflow "add_transaction" # WORKFLOW, and SLUG "create_invoice" from the class's name
+    sends "invoice.create"     # the input's operation; the mapping is its params
+    model Invoice, includes: { lines: :item } # how a run finds its record again
+    adds_to_quickbooks
+
+    mapping do
+      field "ref_number", from: "number"
+      field "txn_date", from: "issued_at", as: :date
+      field "memo", method: :memo
+      ref "customer_ref", to: "customer", qb_kind: "customer", name: "name", required: true
+      each "invoice_line_add", from: "lines" do
+        field "amount", from: "total", as: :number
+        field("other1") { |line| "line #{line.position}" }
+        ref "item_ref", to: "item", qb_kind: "item", name: "name"
+      end
+      adds "customer", from: "customer", add: { name: "name", email: "email" }
+    end
+
+    on "added", link: "invoice", update: { ref_number: "output.record.ref_number" }, call: :mark_sent
+
+    def self.records_for(account)
+      account.invoices
+    end
+
+    def memo
+      "Thanks, #{record.customer&.name}"
+    end
+
+    def mark_sent(_event)
+      record.update!(status: "sent")
+    end
+  end
+end
+```
+
+- `sends` names the QuickBooks operation, for a workflow that takes one with its body
+  (`add_transaction`): the input is `{ operation:, params: }`, and the mapping's paths are the
+  body's. Without `sends` they're the input's, and `within "update" do ... end` nests them.
+- `field path, from:` reads a dotted path through the record, past a missing association, and
+  `as:` converts it (`:string`, `:number`, `:integer`, `:date`). `method:` calls one of the
+  operation's methods instead, and a block computes it on the operation; inside an `each`, both
+  are given the row. `set path, value` sends a constant.
+- `ref` is `quickbooks_ref`: the record's ListID on the run's connection, else its name.
+  `qb_kind:` is the QuickBooks kind the link is kept under: a type (`customer`,
+  `item_service`), or a family that matches the one linked type in it (`item`).
+  `required: true` raises `MissingReference` before anything is sent. `linked: true` is for a
+  record that must already be in QuickBooks, such as an item your app imports from it: it sends
+  only the ListID, and raises `MissingReference` while the record isn't linked, so the run never
+  adds or guesses one by name. `qb_id` and `qb_guid` send a record's linked id or GUID.
+- `each` maps a has-many, its paths relative to the row. `root: :record` reads from the record.
+- `adds` asks the run to add a record QuickBooks has none of by its name, until it's linked.
+- The input leaves out nils.
+- Every `ref` is linked back: a `records` notification or an ending that names its path links
+  the QuickBooks record to yours.
+- `on outcome` is what the ending does: `link:` the `qb_kind` an add's TxnID is linked under
+  (`link_added`), or `{ qb_kind:, qb_id:, edit_sequence: }` from the event's paths; then `update:`
+  the record's columns, each from the event's path (or `{ from:, as: }`, or `{ method: :name }`
+  given the event); then `call:` the operation's methods, given the event. A subclass's `on` for
+  an outcome replaces its parent's whole, `update:` included.
+
+Two operations that map the same way can share a `QubeRails::Mapping` subclass, declared with
+the same verbs: `mapping InvoiceMapping`. The operation can still write `input` or a handler
+itself, and call `super` for the declared one.
+
 ### Starting from a page
 
-The engine's start route needs no controller of yours. Give the operation `find_for_start`, and
+The engine's start route needs no controller of yours. Give the operation `records_for`, and
 `adds_to_quickbooks` if it adds its record:
 
 ```ruby
@@ -691,9 +783,9 @@ class CreateInvoice < QubeRails::Operation
   SLUG = "create_invoice"
   adds_to_quickbooks # refuse a start once the invoice is in QuickBooks on that company file
 
-  # The id comes from the URL: find it through the signed-in account.
-  def self.find_for_start(controller, id)
-    controller.current_user.account.invoices.find(id)
+  # The id comes from the URL: the engine finds it only among the signed-in account's records.
+  def self.records_for(account)
+    account.invoices
   end
 end
 ```
@@ -707,9 +799,10 @@ end
 
 1. It looks the slug up in `config.operations` only, never as a constant; an unknown slug, or a
    plain request's, answers 404.
-2. It finds the record with `find_for_start(controller, id)`. The base raises
-   `NotImplementedError`, so an operation without one never starts from a URL (`find_record` is
-   never used for this).
+2. It finds the record with `find_for_start(account, id)`, which is
+   `records_for(account).find(id)` unless the operation writes its own, given the signed-in
+   account (`current_account`). An unwritten `records_for` raises `NotImplementedError`, so an
+   operation without one never starts from a URL (`find_record` is never used for this).
 3. It picks the connection among the signed-in account's (`current_account`) only: its one
    connected company file, or the connected one `connection_id` names. With none connected, it
    says to connect first. With several, and no `connection_id`, it asks which.
@@ -733,6 +826,75 @@ skipped and logged; a notification is taken once; anything else only when its re
 than the last applied. Handlers see `record`, `run` and `connection`. A handler you don't write
 logs.
 
+### Saving a sync
+
+A `pull_changes` run sends pages of QuickBooks records, then the ones deleted. Include
+`QubeRails::Sync` and the engine keeps the rules for saving them; you write what's your app's:
+
+```ruby
+# app/services/quickbooks_desktop/sync_customers.rb
+module QuickbooksDesktop
+  class SyncCustomers < QubeRails::Operation
+    include QubeRails::Sync
+    workflow "pull_changes"
+
+    # Optional: your records of this kind under its QuickBooks name. The one no link holds (made
+    # before QuBe Sync) is adopted; else a new one is built from this scope.
+    def same_name(qb_kind, qb_data)
+      record.customers.where(name: qb_data["full_name"])
+    end
+
+    # Required: fill the record from qb_data. The engine saves and links it. :skip skips it.
+    def import(qb_kind, qb_data, customer)
+      customer.assign_attributes(name: qb_data["full_name"], email: qb_data["email"])
+    end
+
+    # Optional: what a deletion means. The link is already marked deleted. :skip undoes it.
+    def deleted(qb_kind, customer)
+      customer.update!(active: false)
+    end
+  end
+end
+```
+
+- **A page** (`data.kind`, `data.records`): each record goes through `import_one(qb_kind, qb_data)`.
+  Your record is the one linked to its ListID (or TxnID) on this connection, else the one record in
+  `same_name` no link holds (linked on another connection, or current here, counts as held), else
+  `same_name.new`. Each company file keeps records of its own. Without `same_name`, `import` gets
+  nil for an unlinked record and returns a new one to save. Only `:skip` skips a record (`false`,
+  what an assignment can return, saves it). A ListID twice in a page is taken once, as its last.
+- **Older data is skipped**: its `TimeModified` is before the one saved (a tie is saved), or before
+  the record's deletion. So are records whose link waits for its check or your review after a
+  company file change, and their deletions. A link the check found missing takes any data.
+- **A deletion** (`data.lists`, `data.transactions`, each by its `type`): `delete_one(qb_kind, gone)`
+  marks the link deleted (`deleted_at`, the entry's `time_deleted`) and drops your record from it,
+  or keeps a bare mark when nothing was linked yet. Data modified before it is skipped from then on;
+  data modified after it (the same ListID back, which QuickBooks doesn't do) links again.
+- **Deleted and re-added in one sync**: QuickBooks gives the re-added record a new ListID, and its
+  page made a new record (the twin). The deletion gives the old record the twin's values and link,
+  and destroys the twin: one linked on this connection since the run started, of the same kind,
+  same model and same name, and created since then (a model without `created_at` never has a
+  twin). If the twin can't go (something refers to it), both stay, logged.
+- **An old company file's run** saves nothing. While any of the connection's links wait for
+  their check or your review, or when one of the run's records failed to import, `ended` deletes
+  the sync mark, so the next sync starts over (`last_synced_at` is nil). Every `pull_changes`
+  operation on a connection shares that mark.
+
+Each record is its own transaction (a savepoint inside the run's lock). One that fails (a
+validation, your `import` raising) is logged and counted on the run (`import_failures`), and the
+page's others are saved. Without a sync run (a
+`stream_query`, say), call the same pieces on the connection:
+
+```ruby
+connection.import_record("customer", qb_data, same_name: account.customers.where(name: qb_data["full_name"])) do |customer|
+  customer.email = qb_data["email"]
+end                                                     # => the record, or nil when skipped
+connection.delete_record("customer", gone, since: started_at) { |customer| customer.update!(active: false) }
+```
+
+`TimeModified` is QuickBooks' wall-clock time with a fixed offset, so in the hour after the clocks
+go back an edit can be stamped before an older one, and is skipped until the record changes again.
+
 ## Plain requests
 
 A workflow is the default: it finds or makes the records an invoice names, checks QuickBooks
@@ -754,7 +916,7 @@ module QuickbooksDesktop
     # Each answered page: event.response_json["data"], event.page.
     def answered(event)
       found = Array(event.response_json["data"]).first
-      connection.link(record, kind: "customer", qb_id: found["list_id"], name: found["full_name"]) if found
+      connection.link(record, qb_kind: "customer", qb_id: found["list_id"], name: found["full_name"]) if found
     end
 
     # Every page 1..N is in. Optional.
@@ -820,7 +982,7 @@ published. An operation's `input` can return the workflow's input method:
 ```ruby
 def input
   QubeWorkflows::AddTransaction.invoice_input(without_nils({
-    customer_ref: quickbooks_ref(record.customer, kind: "customer", name: record.customer&.name),
+    customer_ref: quickbooks_ref(record.customer, qb_kind: "customer", name: record.customer&.name),
     ref_number: record.number
   }))
 end
@@ -1477,7 +1639,11 @@ gain `run` and `connection`), move `account_id`, `authorize_question!` and
 `qube_connections` (its owner, `qube_id` and status) and drop the `qube_*` columns from your
 tables once nothing reads them.
 
-From qube_rails 0.3.x: `bundle update qube_rails`; no migration. Your `connection_events` class
+From qube_rails 0.3.x: `bundle update qube_rails`, then `bin/rails qube_rails:install:migrations`
+and `bin/rails db:migrate` for `qube_quickbooks_records.external_guid` (nullable; existing links
+read nil until they're linked again by `link_added`), `qb_time_modified` and `deleted_at`. If your operations computed a GUID, sent it
+on their adds or kept it themselves, drop that: the run stamps the add and `link_added` keeps
+what it stamped. An operation says which records the signed-in account owns with `records_for(account)`. Your `connection_events` class
 and its config line keep working. Without hooks of your own, you can delete both. If your page
 writes the connection's status or stall advice beside `manage_connection`, drop it: the partial
 shows them now.
