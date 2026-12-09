@@ -142,7 +142,7 @@ RSpec.describe "Starting an operation", type: :request do
 
   it "refuses an add already in QuickBooks on that company file" do
     connection = make_connection(account)
-    connection.link(invoice, kind: "invoice", qb_id: "TXN-1")
+    connection.link(invoice, qb_kind: "invoice", qb_id: "TXN-1")
 
     post start_path, headers: signed_in
 

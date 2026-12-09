@@ -9,7 +9,7 @@ RSpec.describe "Links under review", type: :request do
   let(:customer) { Customer.create!(account: account, name: "Riverbend Electric") }
 
   def under_review(conn = connection, record = customer, qb_id: "80000024-1760999990")
-    conn.link(record, kind: "customer", qb_id: qb_id, name: "Riverbend Electric")
+    conn.link(record, qb_kind: "customer", qb_id: qb_id, name: "Riverbend Electric")
         .tap { |link| link.update!(review_since: Time.now, review_name: "Riverbend Plumbing") }
   end
 
@@ -34,7 +34,7 @@ RSpec.describe "Links under review", type: :request do
     end
 
     it "renders nothing with no link under review" do
-      connection.link(customer, kind: "customer", qb_id: "80000024-1760999990", name: "Riverbend Electric")
+      connection.link(customer, qb_kind: "customer", qb_id: "80000024-1760999990", name: "Riverbend Electric")
 
       expect(shown).to be_nil
     end
@@ -49,7 +49,7 @@ RSpec.describe "Links under review", type: :request do
       expect(response).to have_http_status(:see_other)
       expect(response).to redirect_to("/account")
       expect(link.reload).to have_attributes(review_since: nil, name: "Riverbend Plumbing", missing_since: nil)
-      expect(connection.qb_id_for(customer, kind: "customer")).to eq("80000024-1760999990")
+      expect(connection.qb_id_for(customer, qb_kind: "customer")).to eq("80000024-1760999990")
     end
 
     it "rejects a link: kept as missing, so the record is matched by name when it's next sent" do
@@ -60,7 +60,7 @@ RSpec.describe "Links under review", type: :request do
       expect(response).to have_http_status(:see_other)
       expect(link.reload).to have_attributes(review_since: nil, name: "Riverbend Electric")
       expect(link.missing_since).not_to be_nil
-      expect(connection.qb_id_for(customer, kind: "customer")).to be_nil
+      expect(connection.qb_id_for(customer, qb_kind: "customer")).to be_nil
     end
 
     it "goes back, changing nothing, for a link settled already (a second click, or another tab)" do
@@ -78,7 +78,7 @@ RSpec.describe "Links under review", type: :request do
       theirs = under_review(other, Customer.create!(account: other.owner, name: "Theirs"))
       mine_elsewhere = make_connection(account, qube_id: "conn-q-3")
       elsewhere = under_review(mine_elsewhere, customer, qb_id: "80000030-1760999999")
-      current = connection.link(Customer.create!(account: account, name: "Current"), kind: "customer", qb_id: "80000031-1")
+      current = connection.link(Customer.create!(account: account, name: "Current"), qb_kind: "customer", qb_id: "80000031-1")
 
       %w[confirm reject].each do |how|
         post "/quickbooks/connections/#{other.id}/links/#{theirs.id}/#{how}", headers: signed_in

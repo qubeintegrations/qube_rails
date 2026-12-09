@@ -61,13 +61,13 @@ module QubeRails
       # The QuickBooks id (or GUID) linked to the record at `of` on the run's connection.
       def qb_id(path, qb_kind:, of: nil, as: nil, root: nil)
         linked(path, of, root, guid: false) do |mapping, owner|
-          Mapping.convert(mapping.connection.qb_id_for(owner, kind: qb_kind), as)
+          Mapping.convert(mapping.connection.qb_id_for(owner, qb_kind: qb_kind), as)
         end
       end
 
       def qb_guid(path, qb_kind:, of: nil, root: nil)
         linked(path, of, root, guid: true) do |mapping, owner|
-          mapping.connection.qb_guid_for(owner, kind: qb_kind)
+          mapping.connection.qb_guid_for(owner, qb_kind: qb_kind)
         end
       end
 
@@ -77,7 +77,7 @@ module QubeRails
         owner = ->(mapping, row) { Mapping.dig(mapping.scope(row, root), to) }
         add(path, link: owner) do |mapping, row|
           record = owner.call(mapping, row)
-          value = mapping.quickbooks_ref(record, kind: qb_kind, name: name && Mapping.dig(record, name))
+          value = mapping.quickbooks_ref(record, qb_kind: qb_kind, name: name && Mapping.dig(record, name))
           if value.nil? && required
             raise MissingReference, "#{key}: #{to} has no QuickBooks link and no name"
           end
@@ -221,8 +221,8 @@ module QubeRails
       operation.connection
     end
 
-    def quickbooks_ref(app_record, kind:, name: nil)
-      operation.quickbooks_ref(app_record, kind: kind, name: name)
+    def quickbooks_ref(app_record, qb_kind:, name: nil)
+      operation.quickbooks_ref(app_record, qb_kind: qb_kind, name: name)
     end
 
     # The input's fields (the body's, with sends), nils left out.
@@ -237,7 +237,7 @@ module QubeRails
         next unless add
 
         owner = Mapping.dig(scope(record, add[:root]), add[:from])
-        next if owner.nil? || connection.qb_id_for(owner, kind: add[:kind])
+        next if owner.nil? || connection.qb_id_for(owner, qb_kind: add[:kind])
 
         { kind: add[:kind], add: add_fields(owner, add[:add]), fields: add_fields(owner, add[:fields]) }
       end

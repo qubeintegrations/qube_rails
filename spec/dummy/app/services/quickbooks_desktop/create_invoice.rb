@@ -31,7 +31,7 @@ module QuickbooksDesktop
     def ended(event)
       self.class.calls << [:ended, event.outcome, run.id, connection.id]
       record.update!(status: "sent")
-      link_added(event, kind: "invoice")
+      link_added(event, qb_kind: "invoice")
     end
 
     def failed(event)

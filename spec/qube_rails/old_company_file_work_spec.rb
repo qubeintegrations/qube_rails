@@ -60,7 +60,7 @@ RSpec.describe "Work from before a company file change" do
       expect(invoice.reload.status).to eq("sent") # the handler still ran
       expect(QubeRails::SyncMark.where(connection_id: connection.id)).to be_empty
       expect(connection.stale_links.where(qb_id: "T-OLD").count).to eq(1)
-      expect(connection.qb_id_for(invoice, kind: "invoice")).to be_nil
+      expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to be_nil
       expect(check).to have_been_made.once
       expect(log_output).to include("was started before its connection's company file changed")
     end
@@ -81,16 +81,16 @@ RSpec.describe "Work from before a company file change" do
     it "never lets a held link displace a current one" do
       run
       switch_file
-      connection.link(invoice, kind: "invoice", qb_id: "T-NEWER", name: "1001") # a newer run's
+      connection.link(invoice, qb_kind: "invoice", qb_id: "T-NEWER", name: "1001") # a newer run's
 
       QubeRails::WebhookJob.new.perform("run", run.id.to_s, completed)
 
-      expect(connection.qb_id_for(invoice, kind: "invoice")).to eq("T-NEWER")
+      expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to eq("T-NEWER")
       expect(connection.quickbooks_records.where(qb_id: "T-OLD")).to be_empty
     end
 
     it "leaves a stale link stale rather than making the old file's id current" do
-      connection.link(invoice, kind: "invoice", qb_id: "T-OLD", name: "1001")
+      connection.link(invoice, qb_kind: "invoice", qb_id: "T-OLD", name: "1001")
       run
       travel(1.second)
       connection_event("connection.company_file_changed", "revision" => 5) # stays pending: no check yet
@@ -98,7 +98,7 @@ RSpec.describe "Work from before a company file change" do
       QubeRails::WebhookJob.new.perform("run", run.id.to_s, completed)
 
       expect(connection.stale_links.where(qb_id: "T-OLD").count).to eq(1)
-      expect(connection.qb_id_for(invoice, kind: "invoice")).to be_nil
+      expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to be_nil
     end
 
     it "keeps links stale through link_references in the run's real handler, and through another copy of the connection" do
@@ -107,7 +107,7 @@ RSpec.describe "Work from before a company file change" do
         def ended(event)
           customer = Customer.find_by!(name: "Riverbend Electric")
           link_references(event) { customer }
-          QubeRails::Connection.find(connection.id).link(customer, kind: "customer", qb_id: "80-ELSEWHERE")
+          QubeRails::Connection.find(connection.id).link(customer, qb_kind: "customer", qb_id: "80-ELSEWHERE")
         end
       end
       stub_const("QuickbooksDesktop::Linker", linker)
@@ -131,7 +131,7 @@ RSpec.describe "Work from before a company file change" do
       QubeRails::WebhookJob.new.perform("run", run.id.to_s, completed)
 
       expect(connection.last_synced_at("add_transaction")).to be_within(1.second).of(run.created_at)
-      expect(connection.qb_id_for(invoice, kind: "invoice")).to eq("T-OLD")
+      expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to eq("T-OLD")
     end
   end
 
@@ -142,7 +142,7 @@ RSpec.describe "Work from before a company file change" do
       switch_file
       linker = Class.new(QuickbooksDesktop::FindCustomer) do
         def answered(_event)
-          self.class.linked << connection.link(record, kind: "customer", qb_id: "80-OLD")
+          self.class.linked << connection.link(record, qb_kind: "customer", qb_id: "80-OLD")
         end
 
         def self.linked
@@ -154,7 +154,7 @@ RSpec.describe "Work from before a company file change" do
       linker.new(customer, row).handle(QubeRails::Backend.parse(vector_body("request: an answer", "id" => "req-q-1")))
 
       expect(linker.linked.map(&:stale?)).to eq([true])
-      expect(connection.qb_id_for(customer, kind: "customer")).to be_nil
+      expect(connection.qb_id_for(customer, qb_kind: "customer")).to be_nil
     end
   end
 
@@ -265,7 +265,7 @@ RSpec.describe "Work from before a company file change" do
     end
 
     it "cancels a live old run even while its record's links are being checked" do
-      connection.link(invoice, kind: "invoice", qb_id: "T-1", name: "1001")
+      connection.link(invoice, qb_kind: "invoice", qb_id: "T-1", name: "1001")
       old = make_run(invoice, connection).tap { |r| r.update!(qube_run_id: "run-q-old", cancel_url: cancel_url) }
       stub_request(:get, invoices_url).to_return(json_data("id" => "check-q-1", "state" => "queued"))
       switch_file

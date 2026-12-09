@@ -126,8 +126,8 @@ RSpec.describe QubeRails::ConnectionEvents do
 
     before do
       run_event("connection.connected") # revision 1
-      connection.link(invoice, kind: "invoice", qb_id: "1A-1760999990", edit_sequence: "1760999990", name: "1001")
-      other.link(invoice, kind: "invoice", qb_id: "2B-1760999990")
+      connection.link(invoice, qb_kind: "invoice", qb_id: "1A-1760999990", edit_sequence: "1760999990", name: "1001")
+      other.link(invoice, qb_kind: "invoice", qb_id: "2B-1760999990")
       QubeRails::SyncMark.advance(connection, "sync_customer", 1.hour.ago)
       QubeRails::SyncMark.advance(other, "sync_customer", 1.hour.ago)
       QuickbooksDesktop::ConnectionEvents.calls.clear
@@ -140,8 +140,8 @@ RSpec.describe QubeRails::ConnectionEvents do
       expect(connection.company_file_changed_at).to be_within(5.seconds).of(Time.now)
       expect(connection.quickbooks_records.pluck(:qb_id, :edit_sequence)).to eq([%w[1A-1760999990 1760999990]])
       expect(connection.stale_links.count).to eq(1)
-      expect(connection.qb_id_for(invoice, kind: "invoice")).to be_nil
-      expect(connection.find_linked("1A-1760999990", kind: "invoice")).to be_nil
+      expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to be_nil
+      expect(connection.find_linked("1A-1760999990", qb_kind: "invoice")).to be_nil
       expect(connection.in_quickbooks(Invoice.all)).to be_empty
       expect(connection.last_synced_at("sync_customer")).to be_nil
       expect(QuickbooksDesktop::ConnectionEvents.calls)
@@ -152,7 +152,7 @@ RSpec.describe QubeRails::ConnectionEvents do
     it "leaves the account's other connections alone" do
       run_event("connection.company_file_changed")
 
-      expect(other.qb_id_for(invoice, kind: "invoice")).to eq("2B-1760999990")
+      expect(other.qb_id_for(invoice, qb_kind: "invoice")).to eq("2B-1760999990")
       expect(other.stale_links).to be_empty
       expect(other.last_synced_at("sync_customer")).not_to be_nil
       expect(other.reload.status).to eq("connected")
@@ -160,11 +160,11 @@ RSpec.describe QubeRails::ConnectionEvents do
 
     it "does nothing for a replay, or for an event older than the last applied" do
       run_event("connection.company_file_changed")
-      connection.link(invoice, kind: "invoice", qb_id: "9Z-1761000500") # learned on the new file
+      connection.link(invoice, qb_kind: "invoice", qb_id: "9Z-1761000500") # learned on the new file
       run_event("connection.company_file_changed") # the same delivery again
       run_event("connection.company_file_changed", "revision" => 4, "delivery_id" => "late")
 
-      expect(connection.qb_id_for(invoice, kind: "invoice")).to eq("9Z-1761000500")
+      expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to eq("9Z-1761000500")
       expect(connection.stale_links).to be_empty
       expect(QuickbooksDesktop::ConnectionEvents.calls.map(&:first)).to eq([:company_file_changed])
     end
@@ -178,12 +178,12 @@ RSpec.describe QubeRails::ConnectionEvents do
       expect(connection).to have_attributes(status: "connected", revision: 7, company_file_revision: 5)
       expect(connection.company_file_changed_at).to be_within(5.seconds).of(Time.now)
       expect(connection.stale_links.count).to eq(1)
-      expect(connection.qb_id_for(invoice, kind: "invoice")).to be_nil
+      expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to be_nil
       expect(connection.last_synced_at("sync_customer")).to be_nil
       expect(QuickbooksDesktop::ConnectionEvents.calls.map(&:first)).to eq(%i[resumed company_file_changed])
       expect(check).to have_been_made.once
 
-      connection.link(invoice, kind: "invoice", qb_id: "9Z-1761000500") # learned on the new file
+      connection.link(invoice, qb_kind: "invoice", qb_id: "9Z-1761000500") # learned on the new file
       run_event("connection.company_file_changed", "delivery_id" => "redelivered")
       run_event("connection.company_file_changed", "revision" => 4, "delivery_id" => "older")
 
@@ -208,7 +208,7 @@ RSpec.describe QubeRails::ConnectionEvents do
       event = QubeRails::Backend.parse(vector_body("connection.company_file_changed"))
       events = described_class.new(connection)
       events.company_file_changed(event)
-      events.links_checked(kind: "invoice", found: 3, relinked: [], review: [{}], missing: [1], stale_left: 0)
+      events.links_checked(qb_kind: "invoice", found: 3, relinked: [], review: [{}], missing: [1], stale_left: 0)
 
       expect(log_output).to include("INFO QuBe Sync: connection #{connection.id}: connection.company_file_changed (revision 5)")
       expect(log_output).to include("invoice links checked on its company file: 3 found (1 to review), 1 missing, " \

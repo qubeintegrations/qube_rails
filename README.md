@@ -474,7 +474,7 @@ current). `links_checked` runs inside the answer's row lock: if it raises, the a
 back and the job's retry settles, reports and queues the next batch again. The next company file change
 starts the count again.
 
-After each batch, `links_checked(kind:, found:, relinked:, review:, missing:, stale_left:)` runs on
+After each batch, `links_checked(qb_kind:, found:, relinked:, review:, missing:, stale_left:)` runs on
 your class (by default it logs). `relinked` and `missing` are the links (`link.record` is your
 record); `review` is `{ link:, record:, old_name:, new_name: }` for each link held for review;
 `stale_left` is 0 once every check is done. Tell the customer what was found again, and ask about
@@ -530,8 +530,8 @@ module QuickbooksDesktop
     end
 
     # A batch of its stale links was looked up on the new file; stale_left is 0 once all are.
-    def links_checked(kind:, found:, relinked:, review:, missing:, stale_left:)
-      AccountMailer.quickbooks_links_checked(owner, connection, kind, review, missing).deliver_later
+    def links_checked(qb_kind:, found:, relinked:, review:, missing:, stale_left:)
+      AccountMailer.quickbooks_links_checked(owner, connection, qb_kind, review, missing).deliver_later
     end
   end
 end
@@ -549,15 +549,15 @@ RefNumber): after a company file change a found id is kept only when it still ha
 Only current links are read; stale, missing and under-review ones aren't.
 
 ```ruby
-connection.link(customer, kind: "customer", qb_id: list_id, edit_sequence: "171", name: "Riverbend Electric")
-connection.qb_id_for(customer, kind: "customer")       # => "80000001-1738310400", or nil
-connection.qb_guid_for(invoice, kind: "invoice")       # => "{3F2504E0-4F89-11D3-9A0C-0305E82C3301}", or nil
-connection.find_linked(list_id, kind: "customer")      # => your Customer, or nil
-connection.find_linked(entity_ref_list_id)             # any family; raises if the id is in several
-connection.quickbooks_record(list_id, kind: "item")    # => the row, with kind, edit_sequence and name
+connection.link(customer, qb_kind: "customer", qb_id: list_id, edit_sequence: "171", name: "Riverbend Electric")
+connection.qb_id_for(customer, qb_kind: "customer")       # => "80000001-1738310400", or nil
+connection.qb_guid_for(invoice, qb_kind: "invoice")       # => "{3F2504E0-4F89-11D3-9A0C-0305E82C3301}", or nil
+connection.find_linked(list_id, qb_kind: "customer")      # => your Customer, or nil
+connection.find_linked(entity_ref_list_id)                # any family; raises if the id is in several
+connection.quickbooks_record(list_id, qb_kind: "item")    # => the row, with qb_kind, edit_sequence and name
 ```
 
-A record has one id per kind on a connection; linking it again replaces it. One contact can be
+A record has one id per `qb_kind` on a connection; linking it again replaces it. One contact can be
 linked as a customer and as a vendor (two QuickBooks names, two ids). An id already linked in
 that family to another of your records moves to this one, and that's logged; linked again with
 another kind of the same family (an item converted from service to non-inventory), the row's
@@ -572,14 +572,14 @@ reference numbers unique, and time entries have none. So don't make or store a G
 don't send `external_guid` on an add. Like the id, it's kept per connection and kind. Linked again
 with another id and no `external_guid:`, the row drops the old one.
 
-In a later run's input, an operation's `transaction_keys(record, kind:)` gives both, as
+In a later run's input, an operation's `transaction_keys(record, qb_kind:)` gives both, as
 `resolve_transaction` (or an update) takes them: `{ txn_id:, external_guid: }`, leaving out
 whichever isn't kept.
 
 ```ruby
 def input
   { query: { operation: "time_tracking.query", params: { entity_filter: { list_id: worker_list_id } } },
-    **transaction_keys(record, kind: "time_tracking") }
+    **transaction_keys(record, qb_kind: "time_tracking") }
 end
 ```
 
@@ -607,10 +607,10 @@ module QuickbooksDesktop
         operation: "invoice.create",
         params: {
           # Its ListID on this connection when it's linked, otherwise its name.
-          customer_ref: quickbooks_ref(record.customer, kind: "customer", name: record.customer&.name),
+          customer_ref: quickbooks_ref(record.customer, qb_kind: "customer", name: record.customer&.name),
           ref_number: record.number,
           invoice_line_add: record.lines.map { |line|
-            { item_ref: quickbooks_ref(line.item, kind: "item", name: line.item&.name), amount: line.total&.to_f }
+            { item_ref: quickbooks_ref(line.item, qb_kind: "item", name: line.item&.name), amount: line.total&.to_f }
           }
         }
       })
@@ -635,7 +635,7 @@ module QuickbooksDesktop
 
       # Its TxnID, EditSequence and RefNumber, and the external_guid the run stamped the add
       # with (output.record), kept on the connection. Send no external_guid of your own.
-      link_added(event, kind: "invoice")
+      link_added(event, qb_kind: "invoice")
       record.update!(status: "sent")
     end
 
@@ -761,7 +761,7 @@ end
 - The input leaves out nils.
 - Every `ref` is linked back: a `records` notification or an ending that names its path links
   the QuickBooks record to yours.
-- `on outcome` is what the ending does: `link:` the kind an add's TxnID is linked under
+- `on outcome` is what the ending does: `link:` the `qb_kind` an add's TxnID is linked under
   (`link_added`), or `{ qb_kind:, qb_id:, edit_sequence: }` from the event's paths; then `update:`
   the record's columns, each from the event's path (or `{ from:, as: }`, or `{ method: :name }`
   given the event); then `call:` the operation's methods, given the event. A subclass's `on` for
@@ -845,7 +845,7 @@ module QuickbooksDesktop
     # Each answered page: event.response_json["data"], event.page.
     def answered(event)
       found = Array(event.response_json["data"]).first
-      connection.link(record, kind: "customer", qb_id: found["list_id"], name: found["full_name"]) if found
+      connection.link(record, qb_kind: "customer", qb_id: found["list_id"], name: found["full_name"]) if found
     end
 
     # Every page 1..N is in. Optional.
@@ -911,7 +911,7 @@ published. An operation's `input` can return the workflow's input method:
 ```ruby
 def input
   QubeWorkflows::AddTransaction.invoice_input(without_nils({
-    customer_ref: quickbooks_ref(record.customer, kind: "customer", name: record.customer&.name),
+    customer_ref: quickbooks_ref(record.customer, qb_kind: "customer", name: record.customer&.name),
     ref_number: record.number
   }))
 end

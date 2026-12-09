@@ -34,7 +34,7 @@ RSpec.describe QubeRails::SyncStatus do
   end
 
   it "is in_quickbooks with its qb_id once linked" do
-    connection.link(invoice, kind: "invoice", qb_id: "1F2-1")
+    connection.link(invoice, qb_kind: "invoice", qb_id: "1F2-1")
     expect(status).to have_attributes(status: :in_quickbooks, qb_id: "1F2-1", retry?: false)
   end
 
@@ -57,7 +57,7 @@ RSpec.describe QubeRails::SyncStatus do
   end
 
   describe "when the run and the link disagree" do
-    before { travel_to(1.hour.ago) { connection.link(invoice, kind: "invoice", qb_id: "1F2-1") } }
+    before { travel_to(1.hour.ago) { connection.link(invoice, qb_kind: "invoice", qb_id: "1F2-1") } }
 
     it "takes a run going since the link" do
       run_in("running")
@@ -76,7 +76,7 @@ RSpec.describe QubeRails::SyncStatus do
   end
 
   it "is per connection" do
-    connection.link(invoice, kind: "invoice", qb_id: "1F2-1")
+    connection.link(invoice, qb_kind: "invoice", qb_id: "1F2-1")
     run_in("awaiting_input", on: other)
 
     expect(status.status).to eq(:in_quickbooks)
@@ -97,8 +97,8 @@ RSpec.describe QubeRails::SyncStatus do
     let!(:untouched) { Invoice.create!(account: account, number: "4") }
 
     before do
-      connection.link(linked, kind: "invoice", qb_id: "1F2-1")
-      other.link(untouched, kind: "invoice", qb_id: "1F2-9") # another company file
+      connection.link(linked, qb_kind: "invoice", qb_id: "1F2-1")
+      other.link(untouched, qb_kind: "invoice", qb_id: "1F2-9") # another company file
       run_in("awaiting_input", waiting)
       run_in("running", going)
       run_in("awaiting_input", going, on: other)

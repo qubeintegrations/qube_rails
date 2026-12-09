@@ -21,35 +21,35 @@ RSpec.describe QubeRails::Connection do
   end
 
   it "links a record's QuickBooks id by kind, and reads it back both ways" do
-    row = connection.link(customer, kind: "customer", qb_id: "80000001-1", edit_sequence: "171", name: "Riverbend Electric")
+    row = connection.link(customer, qb_kind: "customer", qb_id: "80000001-1", edit_sequence: "171", name: "Riverbend Electric")
 
-    expect(row).to have_attributes(kind: "customer", qb_id: "80000001-1", edit_sequence: "171",
+    expect(row).to have_attributes(qb_kind: "customer", qb_id: "80000001-1", edit_sequence: "171",
                                    name: "Riverbend Electric", record: customer)
-    expect(connection.qb_id_for(customer, kind: "customer")).to eq("80000001-1")
-    expect(connection.qb_id_for(customer, kind: "vendor")).to be_nil
-    expect(connection.find_linked("80000001-1", kind: "customer")).to eq(customer)
-    expect(connection.find_linked("nope", kind: "customer")).to be_nil
-    expect(connection.quickbooks_record("80000001-1", kind: "customer")).to eq(row)
+    expect(connection.qb_id_for(customer, qb_kind: "customer")).to eq("80000001-1")
+    expect(connection.qb_id_for(customer, qb_kind: "vendor")).to be_nil
+    expect(connection.find_linked("80000001-1", qb_kind: "customer")).to eq(customer)
+    expect(connection.find_linked("nope", qb_kind: "customer")).to be_nil
+    expect(connection.quickbooks_record("80000001-1", qb_kind: "customer")).to eq(row)
   end
 
   it "replaces a record's id for the same kind when it's linked again" do
-    connection.link(customer, kind: "customer", qb_id: "80000001-1")
-    connection.link(customer, kind: "customer", qb_id: "80000002-1", edit_sequence: "9")
+    connection.link(customer, qb_kind: "customer", qb_id: "80000001-1")
+    connection.link(customer, qb_kind: "customer", qb_id: "80000002-1", edit_sequence: "9")
 
-    expect(connection.qb_id_for(customer, kind: "customer")).to eq("80000002-1")
+    expect(connection.qb_id_for(customer, qb_kind: "customer")).to eq("80000002-1")
     expect(connection.quickbooks_records.count).to eq(1)
   end
 
   it "moves a qb_id between records, and logs it" do
     other = Customer.create!(account: account, name: "Riverbend (old)")
-    connection.link(other, kind: "customer", qb_id: "80000001-1")
-    connection.link(customer, kind: "customer", qb_id: "80000002-1")
+    connection.link(other, qb_kind: "customer", qb_id: "80000001-1")
+    connection.link(customer, qb_kind: "customer", qb_id: "80000002-1")
 
-    connection.link(customer, kind: "customer", qb_id: "80000001-1")
+    connection.link(customer, qb_kind: "customer", qb_id: "80000001-1")
 
-    expect(connection.find_linked("80000001-1", kind: "customer")).to eq(customer)
-    expect(connection.qb_id_for(other, kind: "customer")).to be_nil
-    expect(connection.qb_id_for(customer, kind: "customer")).to eq("80000001-1")
+    expect(connection.find_linked("80000001-1", qb_kind: "customer")).to eq(customer)
+    expect(connection.qb_id_for(other, qb_kind: "customer")).to be_nil
+    expect(connection.qb_id_for(customer, qb_kind: "customer")).to eq("80000001-1")
     expect(connection.quickbooks_records.count).to eq(1)
     expect(log_output).to include("customer 80000001-1 moved from Customer #{other.id} to Customer #{customer.id}")
   end
@@ -57,11 +57,11 @@ RSpec.describe QubeRails::Connection do
   it "keeps the same QuickBooks id on two connections apart" do
     second = make_connection(account, qube_id: "conn-q-2")
     other = Customer.create!(account: account, name: "Other file's")
-    connection.link(customer, kind: "customer", qb_id: "80000001-1")
-    second.link(other, kind: "customer", qb_id: "80000001-1")
+    connection.link(customer, qb_kind: "customer", qb_id: "80000001-1")
+    second.link(other, qb_kind: "customer", qb_id: "80000001-1")
 
-    expect(connection.find_linked("80000001-1", kind: "customer")).to eq(customer)
-    expect(second.find_linked("80000001-1", kind: "customer")).to eq(other)
+    expect(connection.find_linked("80000001-1", qb_kind: "customer")).to eq(customer)
+    expect(second.find_linked("80000001-1", qb_kind: "customer")).to eq(other)
   end
 
   it "lists an owner's connections, whatever its key's type" do
@@ -83,63 +83,63 @@ RSpec.describe QubeRails::Connection do
     end
 
     it "links one contact as a customer and as a vendor, with different ids" do
-      connection.link(contact, kind: "customer", qb_id: "80000010-1")
-      connection.link(contact, kind: "vendor", qb_id: "80000011-1")
+      connection.link(contact, qb_kind: "customer", qb_id: "80000010-1")
+      connection.link(contact, qb_kind: "vendor", qb_id: "80000011-1")
 
-      expect(connection.qb_id_for(contact, kind: "customer")).to eq("80000010-1")
-      expect(connection.qb_id_for(contact, kind: "vendor")).to eq("80000011-1")
+      expect(connection.qb_id_for(contact, qb_kind: "customer")).to eq("80000010-1")
+      expect(connection.qb_id_for(contact, qb_kind: "vendor")).to eq("80000011-1")
       expect(connection.quickbooks_records.pluck(:list).uniq).to eq(["name"])
     end
 
     it "finds an EntityRef's id with no kind" do
-      connection.link(contact, kind: "vendor", qb_id: "80000011-1")
+      connection.link(contact, qb_kind: "vendor", qb_id: "80000011-1")
 
       expect(connection.find_linked("80000011-1")).to eq(contact)
-      expect(connection.find_linked("80000011-1", kind: "customer")).to eq(contact) # same name family
-      expect(connection.quickbooks_record("80000011-1").kind).to eq("vendor")
+      expect(connection.find_linked("80000011-1", qb_kind: "customer")).to eq(contact) # same name family
+      expect(connection.quickbooks_record("80000011-1").qb_kind).to eq("vendor")
     end
 
     it "finds an item linked as item_service as item and as item_non_inventory, and relinks it with a new kind" do
-      connection.link(customer, kind: "item_service", qb_id: "80000003-1")
+      connection.link(customer, qb_kind: "item_service", qb_id: "80000003-1")
 
-      expect(connection.qb_id_for(customer, kind: "item")).to eq("80000003-1")
-      expect(connection.qb_id_for(customer, kind: "item_non_inventory")).to eq("80000003-1")
-      expect(connection.find_linked("80000003-1", kind: "item")).to eq(customer)
+      expect(connection.qb_id_for(customer, qb_kind: "item")).to eq("80000003-1")
+      expect(connection.qb_id_for(customer, qb_kind: "item_non_inventory")).to eq("80000003-1")
+      expect(connection.find_linked("80000003-1", qb_kind: "item")).to eq(customer)
 
-      connection.link(customer, kind: "item_non_inventory", qb_id: "80000003-1", edit_sequence: "2")
+      connection.link(customer, qb_kind: "item_non_inventory", qb_id: "80000003-1", edit_sequence: "2")
 
-      expect(connection.quickbooks_records.where(list: "item").pluck(:kind, :edit_sequence))
+      expect(connection.quickbooks_records.where(list: "item").pluck(:qb_kind, :edit_sequence))
         .to eq([%w[item_non_inventory 2]])
     end
 
     it "links the same qb_id in two families to two records without a clash" do
-      connection.link(contact, kind: "customer", qb_id: "80000003-1")
-      connection.link(customer, kind: "account", qb_id: "80000003-1")
+      connection.link(contact, qb_kind: "customer", qb_id: "80000003-1")
+      connection.link(customer, qb_kind: "account", qb_id: "80000003-1")
 
-      expect(connection.find_linked("80000003-1", kind: "customer")).to eq(contact)
-      expect(connection.find_linked("80000003-1", kind: "account")).to eq(customer)
+      expect(connection.find_linked("80000003-1", qb_kind: "customer")).to eq(contact)
+      expect(connection.find_linked("80000003-1", qb_kind: "account")).to eq(customer)
       expect(connection.quickbooks_records.count).to eq(2)
     end
 
     it "raises for a no-kind lookup that finds the id in more than one family" do
-      connection.link(contact, kind: "customer", qb_id: "80000003-1")
-      connection.link(customer, kind: "class", qb_id: "80000003-1")
+      connection.link(contact, qb_kind: "customer", qb_id: "80000003-1")
+      connection.link(customer, qb_kind: "class", qb_id: "80000003-1")
 
       expect { connection.find_linked("80000003-1") }
-        .to raise_error(ArgumentError, /more than one kind \(class, customer\): pass kind:/)
+        .to raise_error(ArgumentError, /more than one kind \(class, customer\): pass qb_kind:/)
     end
 
     it "never hands out a customer's id as a vendor's" do
-      connection.link(contact, kind: "customer", qb_id: "80000010-1")
+      connection.link(contact, qb_kind: "customer", qb_id: "80000010-1")
 
-      expect(connection.qb_id_for(contact, kind: "vendor")).to be_nil
+      expect(connection.qb_id_for(contact, qb_kind: "vendor")).to be_nil
     end
 
     it "raises for qb_id_for when the family has several links and none is that kind" do
-      connection.link(customer, kind: "item_service", qb_id: "80000003-1")
-      connection.link(customer, kind: "item_inventory", qb_id: "80000004-1")
+      connection.link(customer, qb_kind: "item_service", qb_id: "80000003-1")
+      connection.link(customer, qb_kind: "item_inventory", qb_id: "80000004-1")
 
-      expect { connection.qb_id_for(customer, kind: "item") }.to raise_error(ArgumentError, /pass kind/)
+      expect { connection.qb_id_for(customer, qb_kind: "item") }.to raise_error(ArgumentError, /pass qb_kind/)
     end
   end
 
@@ -152,7 +152,7 @@ RSpec.describe QubeRails::Connection do
   end
 
   it "refuses a link without a qb_id" do
-    expect { connection.link(customer, kind: "customer", qb_id: nil) }.to raise_error(ArgumentError)
+    expect { connection.link(customer, qb_kind: "customer", qb_id: nil) }.to raise_error(ArgumentError)
   end
 
   describe "two connections on one account" do
@@ -172,8 +172,8 @@ RSpec.describe QubeRails::Connection do
 
       expect(connection.runs).to eq([first_run])
       expect(second.runs).to eq([second_run])
-      expect(connection.qb_id_for(invoice, kind: "invoice")).to eq("T-1")
-      expect(second.qb_id_for(invoice, kind: "invoice")).to eq("T-2")
+      expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to eq("T-1")
+      expect(second.qb_id_for(invoice, qb_kind: "invoice")).to eq("T-2")
     end
   end
 

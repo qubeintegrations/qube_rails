@@ -24,7 +24,7 @@ module QubeRails
     belongs_to :connection, class_name: "QubeRails::Connection", inverse_of: :quickbooks_records
     belongs_to :record, polymorphic: true, optional: true
 
-    before_validation { self.list = self.class.family_for(kind) }
+    before_validation { self.list = self.class.family_for(qb_kind) }
 
     scope :current, -> { where(stale_since: nil, missing_since: nil, review_since: nil) }
     scope :stale, -> { where.not(stale_since: nil) }

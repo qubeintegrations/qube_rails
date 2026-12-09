@@ -20,7 +20,7 @@ RSpec.describe "An ending's link: { qb_kind:, qb_id:, edit_sequence: }" do
                                                                           "edit_sequence" => "1729800001" } }))
     QuickbooksDesktop::ResendInvoice.new(invoice, run).ended(event)
 
-    expect(connection.qb_id_for(invoice, kind: "invoice")).to eq("1F2-1")
+    expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to eq("1F2-1")
   end
 
   it "refuses a link hash without qb_kind" do

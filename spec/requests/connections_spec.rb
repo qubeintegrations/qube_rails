@@ -485,7 +485,7 @@ RSpec.describe "Onboarding", type: :request do
       connection = make_connection(account)
       run = make_run(invoice, connection)
       run.update!(state: "completed")
-      connection.link(invoice, kind: "invoice", qb_id: "TXN-1")
+      connection.link(invoice, qb_kind: "invoice", qb_id: "TXN-1")
       deleted = stub_request(:delete, api_url("/connections/#{connection.qube_id}")).to_return(status: 204)
 
       delete "/quickbooks/connections/#{connection.id}", headers: signed_in
@@ -515,7 +515,7 @@ RSpec.describe "Onboarding", type: :request do
       QubeRails.config.connection_events = nil
       connection = make_connection(account)
       run = make_run(invoice, connection).tap { |r| r.update!(state: "completed") }
-      connection.link(invoice, kind: "invoice", qb_id: "TXN-1")
+      connection.link(invoice, qb_kind: "invoice", qb_id: "TXN-1")
       stub_request(:delete, api_url("/connections/#{connection.qube_id}")).to_return(status: 204)
 
       delete "/quickbooks/connections/#{connection.id}", headers: signed_in

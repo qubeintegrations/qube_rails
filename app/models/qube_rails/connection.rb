@@ -171,8 +171,8 @@ module QubeRails
     # Inside holding_links (a handler of a run or request from before the last company file change)
     # the row is written stale, for LinkCheck to look up on the file it opens now, and it never
     # displaces a current link (then it writes nothing and returns nil).
-    def link(record, kind:, qb_id:, edit_sequence: nil, name: nil, external_guid: nil)
-      kind = kind.to_s
+    def link(record, qb_kind:, qb_id:, edit_sequence: nil, name: nil, external_guid: nil)
+      kind = qb_kind.to_s
       qb_id = qb_id.to_s
       raise ArgumentError, "link needs a qb_id" if qb_id.empty?
 
@@ -185,7 +185,7 @@ module QubeRails
         # can be retried.
         transaction(requires_new: true) do
           taken = quickbooks_records.lock.find_by(list: family, qb_id: qb_id)
-          mine = quickbooks_records.lock.find_by(kind: kind, record_type: type, record_id: id)
+          mine = quickbooks_records.lock.find_by(qb_kind: kind, record_type: type, record_id: id)
           if held && [taken, mine].any? { |found| found&.current? }
             QubeRails.logger.info("QuBe Sync: connection #{self.id}: kept no #{kind} link for #{qb_id}, " \
                                   "a current link stands: #{held}")
@@ -201,7 +201,7 @@ module QubeRails
                                   "#{taken.record_type} #{taken.record_id} to #{type} #{id}")
           end
           row = taken || mine || quickbooks_records.build
-          row.assign_attributes(kind: kind, qb_id: qb_id, record_type: type, record_id: id)
+          row.assign_attributes(qb_kind: kind, qb_id: qb_id, record_type: type, record_id: id)
           row.edit_sequence = edit_sequence unless edit_sequence.nil?
           row.name = name unless name.nil?
           guid = external_guid.to_s
@@ -255,16 +255,16 @@ module QubeRails
     # own QuickBooks record (a customer and a vendor are two names), so a customer's id is never
     # handed out as a vendor's. Raises ArgumentError when the family has several and none is that
     # kind.
-    def qb_id_for(record, kind:)
-      row = linked_row(record, kind)
+    def qb_id_for(record, qb_kind:)
+      row = linked_row(record, qb_kind)
       row && row.qb_id
     end
 
     # The external_guid record's add was stamped with (braces, upper case, as QuickBooks writes
     # it), from the same link qb_id_for reads, or nil: no link, or one that didn't come from an
     # add's answer. What resolve_transaction takes as external_guid to tell candidates apart.
-    def qb_guid_for(record, kind:)
-      row = linked_row(record, kind)
+    def qb_guid_for(record, qb_kind:)
+      row = linked_row(record, qb_kind)
       row && row.external_guid
     end
 
@@ -272,7 +272,7 @@ module QubeRails
     def linked_row(record, kind)
       type, id = self.class.key_for(record)
       mine = quickbooks_records.current.where(record_type: type, record_id: id)
-      exact = mine.find_by(kind: kind.to_s)
+      exact = mine.find_by(qb_kind: kind.to_s)
       family = QuickbooksRecord.family_for(kind)
       return exact if exact || family == "name"
 
@@ -313,10 +313,10 @@ module QubeRails
     # A held record first makes sure its links' check is going (LinkCheck.revive), in case the last
     # one failed or was lost.
     def wait_for_link_check!(record, what)
-      stale_kinds = own_links(record).stale.distinct.pluck(:kind)
+      stale_kinds = own_links(record).stale.distinct.pluck(:qb_kind)
       unless stale_kinds.empty?
         LinkCheck.revive(self, stale_kinds)
-        stale_kinds = own_links(record).stale.distinct.pluck(:kind)
+        stale_kinds = own_links(record).stale.distinct.pluck(:qb_kind)
       end
       unless stale_kinds.empty?
         raise LinkBeingChecked, "QuBe Sync: #{record.class.name} #{record.id}'s link on connection #{id} is being " \
@@ -383,8 +383,8 @@ module QubeRails
     end
 
     # Your record linked to that QuickBooks id, or nil.
-    def find_linked(qb_id, kind: nil)
-      row = quickbooks_record(qb_id, kind: kind)
+    def find_linked(qb_id, qb_kind: nil)
+      row = quickbooks_record(qb_id, qb_kind: qb_kind)
       row && row.record
     end
 
@@ -392,9 +392,9 @@ module QubeRails
     # it's looked up in that kind's family; without one, in every family, and an id found in more
     # than one (the same counter value is a customer and an account) raises ArgumentError, so the
     # caller says which kind it means.
-    def quickbooks_record(qb_id, kind: nil)
+    def quickbooks_record(qb_id, qb_kind: nil)
       rows = quickbooks_records.current.where(qb_id: qb_id.to_s)
-      return rows.find_by(list: QuickbooksRecord.family_for(kind)) if kind
+      return rows.find_by(list: QuickbooksRecord.family_for(qb_kind)) if qb_kind
 
       only_one(rows, "QuickBooks id #{qb_id}")
     end
@@ -492,8 +492,8 @@ module QubeRails
     def only_one(scope, what)
       rows = scope.limit(2).to_a
       if rows.size > 1
-        kinds = scope.pluck(:kind).sort.join(", ")
-        raise ArgumentError, "QuBe Sync: #{what} is linked as more than one kind (#{kinds}): pass kind:"
+        kinds = scope.pluck(:qb_kind).sort.join(", ")
+        raise ArgumentError, "QuBe Sync: #{what} is linked as more than one kind (#{kinds}): pass qb_kind:"
       end
       rows.first
     end

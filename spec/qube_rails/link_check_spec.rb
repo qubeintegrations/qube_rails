@@ -40,11 +40,11 @@ RSpec.describe QubeRails::LinkCheck do
     stub_request(:get, %r{/queued-requests/[^/]+\z})
       .to_return(json_data("state" => "error", "error" => { "error_type" => "company_file_changed" }))
     run_event("connection.connected") # revision 1
-    connection.link(riverbend, kind: "customer", qb_id: "80000024-1760999990", edit_sequence: "100",
+    connection.link(riverbend, qb_kind: "customer", qb_id: "80000024-1760999990", edit_sequence: "100",
                                name: "Riverbend Electric")
-    connection.link(northwind, kind: "customer", qb_id: "80000025-1760999991", edit_sequence: "200",
+    connection.link(northwind, qb_kind: "customer", qb_id: "80000025-1760999991", edit_sequence: "200",
                                name: "Northwind Builders")
-    connection.link(invoice, kind: "invoice", qb_id: "1A-1760999990", edit_sequence: "300", name: "1001")
+    connection.link(invoice, qb_kind: "invoice", qb_id: "1A-1760999990", edit_sequence: "300", name: "1001")
     run_event("connection.company_file_changed") # revision 5
     QuickbooksDesktop::ConnectionEvents.calls.clear
   end
@@ -100,8 +100,8 @@ RSpec.describe QubeRails::LinkCheck do
         { "list_id" => "80000025-1760999991", "full_name" => "Northwind Builders", "edit_sequence" => "888" }
       ])
 
-      expect(connection.qb_id_for(riverbend, kind: "customer")).to eq("80000024-1760999990")
-      expect(connection.quickbooks_record("80000025-1760999991", kind: "customer"))
+      expect(connection.qb_id_for(riverbend, qb_kind: "customer")).to eq("80000024-1760999990")
+      expect(connection.quickbooks_record("80000025-1760999991", qb_kind: "customer"))
         .to have_attributes(edit_sequence: "888", name: "Northwind Builders")
       expect(QuickbooksDesktop::ConnectionEvents.calls).to eq([
         [:links_checked, "customer", 2, %w[80000024-1760999990 80000025-1760999991], [], [], 1]
@@ -118,8 +118,8 @@ RSpec.describe QubeRails::LinkCheck do
       link = QubeRails::QuickbooksRecord.find_by(qb_id: "80000025-1760999991")
       expect(link).to have_attributes(review_name: "Northwind Ltd", name: "Northwind Builders")
       expect(link).to be_under_review
-      expect(connection.qb_id_for(northwind, kind: "customer")).to be_nil
-      expect(connection.find_linked("80000025-1760999991", kind: "customer")).to be_nil
+      expect(connection.qb_id_for(northwind, qb_kind: "customer")).to be_nil
+      expect(connection.find_linked("80000025-1760999991", qb_kind: "customer")).to be_nil
       expect(connection.in_quickbooks(Customer.all)).to eq([riverbend])
       expect(QuickbooksDesktop::ConnectionEvents.calls).to eq([
         [:links_checked, "customer", 2, %w[80000024-1760999990], [[northwind.id, "Northwind Builders", "Northwind Ltd"]],
@@ -137,13 +137,13 @@ RSpec.describe QubeRails::LinkCheck do
       riverbend_link, northwind_link = connection.review_links.order(:qb_id).to_a
 
       connection.confirm_link(riverbend_link)
-      expect(connection.quickbooks_record("80000024-1760999990", kind: "customer"))
+      expect(connection.quickbooks_record("80000024-1760999990", qb_kind: "customer"))
         .to have_attributes(name: "Riverbend Electric Co", edit_sequence: "777", review_name: nil)
       expect(connection.link_under_review?(riverbend)).to be(false)
 
       connection.reject_link(northwind_link.id)
       expect(northwind_link.reload).to be_missing
-      expect(connection.qb_id_for(northwind, kind: "customer")).to be_nil
+      expect(connection.qb_id_for(northwind, qb_kind: "customer")).to be_nil
       expect(connection.link_under_review?(northwind)).to be(false)
 
       expect { connection.confirm_link(northwind_link) }.to raise_error(ArgumentError, /isn't under review/)
@@ -155,7 +155,7 @@ RSpec.describe QubeRails::LinkCheck do
         riverbend_found.merge("full_name" => "Anything"),
         { "list_id" => "80000025-1760999991", "full_name" => "Northwind Ltd" }
       ])
-      expect(connection.qb_id_for(riverbend, kind: "customer")).to eq("80000024-1760999990")
+      expect(connection.qb_id_for(riverbend, qb_kind: "customer")).to eq("80000024-1760999990")
       link = QubeRails::QuickbooksRecord.find_by(qb_id: "80000025-1760999991")
       expect(link).to be_under_review
 
@@ -170,7 +170,7 @@ RSpec.describe QubeRails::LinkCheck do
       link = QubeRails::QuickbooksRecord.find_by(qb_id: "1A-1760999990")
       expect(link).to be_missing
       expect(link).not_to be_stale
-      expect(connection.qb_id_for(invoice, kind: "invoice")).to be_nil
+      expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to be_nil
       expect(connection.in_quickbooks(Invoice.all)).to be_empty
       expect(connection.checking_link?(invoice)).to be(false)
       expect(QuickbooksDesktop::ConnectionEvents.calls).to eq([[:links_checked, "invoice", 0, [], [], [invoice.id], 2]])
@@ -189,9 +189,9 @@ RSpec.describe QubeRails::LinkCheck do
       answer(checks("customer").last, [riverbend_found,
                                        { "list_id" => "80000025-1760999991", "full_name" => "Northwind Builders" }])
 
-      expect(connection.qb_id_for(riverbend, kind: "customer")).to eq("80000024-1760999990")
-      expect(connection.qb_id_for(northwind, kind: "customer")).to eq("80000025-1760999991")
-      expect(connection.missing_links.where(kind: "customer")).to be_empty
+      expect(connection.qb_id_for(riverbend, qb_kind: "customer")).to eq("80000024-1760999990")
+      expect(connection.qb_id_for(northwind, qb_kind: "customer")).to eq("80000025-1760999991")
+      expect(connection.missing_links.where(qb_kind: "customer")).to be_empty
     end
 
     # QuickBooks, 2026-11-27: a 500 warning names only the first missing id, and every id it has
@@ -199,7 +199,7 @@ RSpec.describe QubeRails::LinkCheck do
     it "keeps the ids a 500 answer returns and calls the rest missing, in one request" do
       answer(checks("customer").first, [riverbend_found], warning: true)
 
-      expect(connection.qb_id_for(riverbend, kind: "customer")).to eq("80000024-1760999990")
+      expect(connection.qb_id_for(riverbend, qb_kind: "customer")).to eq("80000024-1760999990")
       expect(QubeRails::QuickbooksRecord.find_by(qb_id: "80000025-1760999991")).to be_missing
       expect(checks("customer").count).to eq(1) # nothing stale left of the kind
     end
@@ -207,8 +207,8 @@ RSpec.describe QubeRails::LinkCheck do
     it "calls every id missing when a 500 answer returns none of them" do
       answer(checks("customer").first, [], warning: true)
 
-      expect(connection.stale_links.where(kind: "customer")).to be_empty
-      expect(connection.missing_links.where(kind: "customer").pluck(:qb_id))
+      expect(connection.stale_links.where(qb_kind: "customer")).to be_empty
+      expect(connection.missing_links.where(qb_kind: "customer").pluck(:qb_id))
         .to contain_exactly("80000024-1760999990", "80000025-1760999991")
     end
 
@@ -216,7 +216,7 @@ RSpec.describe QubeRails::LinkCheck do
       answer(checks("customer").first, [riverbend_found, { "list_id" => "8000FFFF-1", "full_name" => "Who" }])
       answer(checks("customer").first, { "list_id" => "80000024-1760999990" }, page_request_id: "pr-odd")
 
-      expect(connection.stale_links.where(kind: "customer").count).to eq(2)
+      expect(connection.stale_links.where(qb_kind: "customer").count).to eq(2)
       expect(connection.missing_links).to be_empty
       expect(QuickbooksDesktop::ConnectionEvents.calls).to be_empty
       expect(checks("customer").count).to eq(1)
@@ -225,12 +225,12 @@ RSpec.describe QubeRails::LinkCheck do
 
     it "is safe to deliver twice, and leaves a link a run linked since alone" do
       row = checks("customer").first
-      connection.link(northwind, kind: "customer", qb_id: "80000099-1761000500", name: "Northwind Builders")
+      connection.link(northwind, qb_kind: "customer", qb_id: "80000099-1761000500", name: "Northwind Builders")
       answer(row, [riverbend_found])
       answer(row, [riverbend_found])
 
-      expect(connection.qb_id_for(northwind, kind: "customer")).to eq("80000099-1761000500")
-      expect(connection.qb_id_for(riverbend, kind: "customer")).to eq("80000024-1760999990")
+      expect(connection.qb_id_for(northwind, qb_kind: "customer")).to eq("80000099-1761000500")
+      expect(connection.qb_id_for(riverbend, qb_kind: "customer")).to eq("80000024-1760999990")
       expect(QuickbooksDesktop::ConnectionEvents.calls.size).to eq(1)
     end
 
@@ -256,13 +256,13 @@ RSpec.describe QubeRails::LinkCheck do
         expect(a_request(:get, %r{/queued-requests/})).not_to have_been_made
 
         answer(row, [riverbend_found])
-        expect(connection.stale_links.where(kind: "customer").count).to eq(2)
+        expect(connection.stale_links.where(qb_kind: "customer").count).to eq(2)
         expect(QuickbooksDesktop::ConnectionEvents.calls.map(&:first)).not_to include(:links_checked)
         expect(log_output).to include("was queued before its company file changed; nothing settled")
 
         expect(checks("customer").count).to eq(2)
         answer(checks("customer").last, [riverbend_found])
-        expect(connection.qb_id_for(riverbend, kind: "customer")).to eq("80000024-1760999990")
+        expect(connection.qb_id_for(riverbend, qb_kind: "customer")).to eq("80000024-1760999990")
       end
     end
 
@@ -347,7 +347,7 @@ RSpec.describe QubeRails::LinkCheck do
       stub_request(:get, customers_url).to_timeout
 
       expect { answer(checks("customer").first, [riverbend_found]) }.not_to raise_error
-      expect(connection.qb_id_for(riverbend, kind: "customer")).to eq("80000024-1760999990")
+      expect(connection.qb_id_for(riverbend, qb_kind: "customer")).to eq("80000024-1760999990")
       expect(log_output).to include("couldn't queue its next customer link check")
 
       stub_queue(customers_url)
@@ -366,7 +366,7 @@ RSpec.describe QubeRails::LinkCheck do
     it "keeps a kind's links as missing, and reports them, once MAX_ATTEMPTS checks since the change have failed" do
       (QubeRails::LinkCheck::MAX_ATTEMPTS - 1).times do
         refuse(checks("invoice").last)
-        expect(connection.stale_links.where(kind: "invoice").count).to eq(1)
+        expect(connection.stale_links.where(qb_kind: "invoice").count).to eq(1)
         connection.check_stale_links # the next event, or a held record, asks again
       end
       expect(checks("invoice").count).to eq(QubeRails::LinkCheck::MAX_ATTEMPTS)
@@ -374,8 +374,8 @@ RSpec.describe QubeRails::LinkCheck do
 
       refuse(checks("invoice").last)
 
-      expect(connection.stale_links.where(kind: "invoice")).to be_empty
-      expect(connection.missing_links.where(kind: "invoice").pluck(:qb_id)).to eq(["1A-1760999990"])
+      expect(connection.stale_links.where(qb_kind: "invoice")).to be_empty
+      expect(connection.missing_links.where(qb_kind: "invoice").pluck(:qb_id)).to eq(["1A-1760999990"])
       expect(QuickbooksDesktop::ConnectionEvents.calls.map(&:first)).to include(:links_checked)
       expect(log_output).to include("gave up on its invoice link check after #{QubeRails::LinkCheck::MAX_ATTEMPTS}")
       connection.check_stale_links
@@ -398,7 +398,7 @@ RSpec.describe QubeRails::LinkCheck do
         run_event("connection.company_file_changed", "revision" => 7)
         run_event("connection.connected", "revision" => 8)
         refuse(checks("invoice").last)
-        expect(connection.stale_links.where(kind: "invoice").count).to eq(1)
+        expect(connection.stale_links.where(qb_kind: "invoice").count).to eq(1)
       end
     end
 
@@ -440,11 +440,11 @@ RSpec.describe QubeRails::LinkCheck do
       refuse(checks("invoice").first) # one failed check
       (QubeRails::LinkCheck::MAX_ATTEMPTS - 1).times { connection.check_stale_links }
       expect(checks("invoice").last.error).to eq("error_type" => "refused", "status" => 422)
-      expect(connection.stale_links.where(kind: "invoice").count).to eq(1) # 1 failure, 2 refusals
+      expect(connection.stale_links.where(qb_kind: "invoice").count).to eq(1) # 1 failure, 2 refusals
 
       connection.check_stale_links
 
-      expect(connection.missing_links.where(kind: "invoice").count).to eq(1)
+      expect(connection.missing_links.where(qb_kind: "invoice").count).to eq(1)
       expect(log_output).to include("gave up on its invoice link check after #{QubeRails::LinkCheck::MAX_ATTEMPTS} refused queues")
     end
 
@@ -457,7 +457,7 @@ RSpec.describe QubeRails::LinkCheck do
         answer(row, [riverbend_found, { "list_id" => "80000025-1760999991", "full_name" => "Northwind Builders" }])
       end
 
-      expect(connection.stale_links.where(kind: "customer")).to be_empty
+      expect(connection.stale_links.where(qb_kind: "customer")).to be_empty
       checked = QuickbooksDesktop::ConnectionEvents.calls.select { |call| call.first == :links_checked }
       expect(checked.size).to eq(1)
     end
@@ -476,12 +476,12 @@ RSpec.describe QubeRails::LinkCheck do
     it "finds links it gave up on when a later answer from the new file has them" do
       first = checks("customer").first
       give_up_by_no_answer(riverbend)
-      expect(connection.missing_links.where(kind: "customer").count).to eq(2)
+      expect(connection.missing_links.where(qb_kind: "customer").count).to eq(2)
 
       answer(first, [riverbend_found]) # a late answer to the first try
 
-      expect(connection.qb_id_for(riverbend, kind: "customer")).to eq("80000024-1760999990")
-      expect(connection.missing_links.where(kind: "customer").pluck(:qb_id)).to eq(["80000025-1760999991"])
+      expect(connection.qb_id_for(riverbend, qb_kind: "customer")).to eq("80000024-1760999990")
+      expect(connection.missing_links.where(qb_kind: "customer").pluck(:qb_id)).to eq(["80000025-1760999991"])
     end
 
     it "gives up on a kind once MAX_ATTEMPTS checks in a row got no answer" do
@@ -497,7 +497,7 @@ RSpec.describe QubeRails::LinkCheck do
       end
 
       expect(checks("invoice").pluck(:state)).to all(eq("failed"))
-      expect(connection.missing_links.where(kind: "invoice").count).to eq(1)
+      expect(connection.missing_links.where(qb_kind: "invoice").count).to eq(1)
     end
 
     it "holds a link given up on and found later under another name for review, and confirming makes it current" do
@@ -509,7 +509,7 @@ RSpec.describe QubeRails::LinkCheck do
       expect(link).to have_attributes(missing_since: nil, review_name: "Riverbend Plumbing")
 
       connection.confirm_link(link)
-      expect(connection.qb_id_for(riverbend, kind: "customer")).to eq("80000024-1760999990")
+      expect(connection.qb_id_for(riverbend, qb_kind: "customer")).to eq("80000024-1760999990")
     end
 
     [401, 403, 408, 429].each do |status|
@@ -520,7 +520,7 @@ RSpec.describe QubeRails::LinkCheck do
         (QubeRails::LinkCheck::MAX_ATTEMPTS + 1).times { connection.check_stale_links }
 
         expect(checks("invoice").where(state: "failed").count).to eq(QubeRails::LinkCheck::MAX_ATTEMPTS + 1)
-        expect(connection.stale_links.where(kind: "invoice").count).to eq(1)
+        expect(connection.stale_links.where(qb_kind: "invoice").count).to eq(1)
         expect(log_output).not_to include("gave up")
       end
     end
@@ -537,11 +537,11 @@ RSpec.describe QubeRails::LinkCheck do
       end
 
       expect { answer(row, [riverbend_found]) }.to raise_error(RuntimeError, "mailer down")
-      expect(connection.stale_links.where(kind: "customer").count).to eq(2) # rolled back
+      expect(connection.stale_links.where(qb_kind: "customer").count).to eq(2) # rolled back
       answer(row, [riverbend_found]) # the job's retry
 
       expect(calls).to eq(2)
-      expect(connection.qb_id_for(riverbend, kind: "customer")).to eq("80000024-1760999990")
+      expect(connection.qb_id_for(riverbend, qb_kind: "customer")).to eq("80000024-1760999990")
       expect(checks("customer").count).to eq(2)
     end
 
@@ -564,8 +564,8 @@ RSpec.describe QubeRails::LinkCheck do
       body = vector_body("request: QuickBooks refused it", "id" => row.qube_id)
       QubeRails::WebhookJob.new.perform("request", row.id.to_s, body)
 
-      expect(connection.stale_links.where(kind: "invoice").count).to eq(1)
-      expect(connection.qb_id_for(invoice, kind: "invoice")).to be_nil
+      expect(connection.stale_links.where(qb_kind: "invoice").count).to eq(1)
+      expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to be_nil
     end
 
     it "holds a start or a request for a record whose link waits for its check, and lets one with no link go" do
@@ -586,8 +586,8 @@ RSpec.describe QubeRails::LinkCheck do
 
   it "keeps a kind it can't look up by id as missing when the check starts, reports it, and never queries it" do
     acme = Customer.create!(account: account, name: "Acme")
-    connection.link(account, kind: "company", qb_id: "C1")
-    connection.link(acme, kind: "payment", qb_id: "P1") # a kind the app named itself
+    connection.link(account, qb_kind: "company", qb_id: "C1")
+    connection.link(acme, qb_kind: "payment", qb_id: "P1") # a kind the app named itself
     connection.quickbooks_records.update_all(stale_since: Time.now)
     connection.update!(status: "connected")
     stub_queue(customers_url)
@@ -599,8 +599,8 @@ RSpec.describe QubeRails::LinkCheck do
 
     expect(checks("company")).to be_empty
     expect(checks("payment")).to be_empty
-    expect(connection.stale_links.where(kind: %w[company payment])).to be_empty
-    expect(connection.missing_links.where(kind: %w[company payment]).count).to eq(2)
+    expect(connection.stale_links.where(qb_kind: %w[company payment])).to be_empty
+    expect(connection.missing_links.where(qb_kind: %w[company payment]).count).to eq(2)
     expect(connection.checking_link?(acme)).to be(false)
     expect(QuickbooksDesktop::ConnectionEvents.calls).to eq([
       [:links_checked, "company", 0, [], [], [account.id], 4],
@@ -625,23 +625,23 @@ RSpec.describe QubeRails::LinkCheck do
     run = make_run(invoice, connection)
     operation = QuickbooksDesktop::CreateInvoice.new(invoice, run)
 
-    expect(operation.quickbooks_ref(riverbend, kind: "customer", name: "Riverbend Electric"))
+    expect(operation.quickbooks_ref(riverbend, qb_kind: "customer", name: "Riverbend Electric"))
       .to eq(full_name: "Riverbend Electric")
 
-    connection.link(riverbend, kind: "customer", qb_id: "80000024-1760999990", name: "Riverbend Electric")
-    expect(operation.quickbooks_ref(riverbend, kind: "customer")).to eq(list_id: "80000024-1760999990")
-    expect(connection.stale_links.where(kind: "customer").count).to eq(1)
+    connection.link(riverbend, qb_kind: "customer", qb_id: "80000024-1760999990", name: "Riverbend Electric")
+    expect(operation.quickbooks_ref(riverbend, qb_kind: "customer")).to eq(list_id: "80000024-1760999990")
+    expect(connection.stale_links.where(qb_kind: "customer").count).to eq(1)
   end
 
   it "leaves another connection's links alone" do
     other = make_connection(account, qube_id: "conn-q-2")
-    other.link(riverbend, kind: "customer", qb_id: "80000024-1760999990", name: "Riverbend Electric")
+    other.link(riverbend, qb_kind: "customer", qb_id: "80000024-1760999990", name: "Riverbend Electric")
     stub_queue(customers_url)
     stub_queue(invoices_url)
     run_event("connection.connected", "revision" => 6)
     answer(checks("invoice").first, [], warning: true)
 
-    expect(other.qb_id_for(riverbend, kind: "customer")).to eq("80000024-1760999990")
+    expect(other.qb_id_for(riverbend, qb_kind: "customer")).to eq("80000024-1760999990")
     expect(other.stale_links).to be_empty
     expect(other.missing_links).to be_empty
   end

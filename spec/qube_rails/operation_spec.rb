@@ -430,18 +430,18 @@ RSpec.describe QubeRails::Operation do
     let(:operation) { QuickbooksDesktop::CreateInvoice.new(invoice, run) }
 
     it "refers by ListID when the record is linked on the run's connection, else by name, else nil" do
-      expect(operation.quickbooks_ref(customer, kind: "customer", name: "Riverbend Electric"))
+      expect(operation.quickbooks_ref(customer, qb_kind: "customer", name: "Riverbend Electric"))
         .to eq(full_name: "Riverbend Electric")
-      expect(operation.quickbooks_ref(nil, kind: "customer", name: nil)).to be_nil
+      expect(operation.quickbooks_ref(nil, qb_kind: "customer", name: nil)).to be_nil
 
-      connection.link(customer, kind: "customer", qb_id: "80000001-1")
-      expect(operation.quickbooks_ref(customer, kind: "customer", name: "Riverbend Electric")).to eq(list_id: "80000001-1")
+      connection.link(customer, qb_kind: "customer", qb_id: "80000001-1")
+      expect(operation.quickbooks_ref(customer, qb_kind: "customer", name: "Riverbend Electric")).to eq(list_id: "80000001-1")
     end
 
     it "never uses another connection's link" do
-      make_connection(account, qube_id: "conn-q-2").link(customer, kind: "customer", qb_id: "80000001-1")
+      make_connection(account, qube_id: "conn-q-2").link(customer, qb_kind: "customer", qb_id: "80000001-1")
 
-      expect(operation.quickbooks_ref(customer, kind: "customer", name: "R")).to eq(full_name: "R")
+      expect(operation.quickbooks_ref(customer, qb_kind: "customer", name: "R")).to eq(full_name: "R")
     end
   end
 
@@ -475,9 +475,9 @@ RSpec.describe QubeRails::Operation do
 
       expect(seen).to eq([%w[customer_ref customer], %w[invoice_line_add.0.item_ref item_service], %w[class_ref class]])
       expect(linked.size).to eq(3)
-      expect(connection.quickbooks_record("80000001-1", kind: "customer")).to have_attributes(record: customer)
-      expect(connection.quickbooks_record("80000002-1", kind: "item")).to have_attributes(kind: "item_service", record: widget)
-      expect(connection.quickbooks_record("80000003-1", kind: "class")).to have_attributes(kind: "class", record: invoice)
+      expect(connection.quickbooks_record("80000001-1", qb_kind: "customer")).to have_attributes(record: customer)
+      expect(connection.quickbooks_record("80000002-1", qb_kind: "item")).to have_attributes(qb_kind: "item_service", record: widget)
+      expect(connection.quickbooks_record("80000003-1", qb_kind: "class")).to have_attributes(qb_kind: "class", record: invoice)
     end
 
     it "links a records notification's records, at each path, with their name and edit sequence" do
@@ -500,12 +500,12 @@ RSpec.describe QubeRails::Operation do
       expect(seen).to eq([%w[customer_ref picked], %w[invoice_line_add.0.item_ref created],
                           %w[invoice_line_add.2.item_ref created]])
       expect(linked.size).to eq(3)
-      expect(connection.quickbooks_record("80000001-1", kind: "customer"))
+      expect(connection.quickbooks_record("80000001-1", qb_kind: "customer"))
         .to have_attributes(record: customer, edit_sequence: "17", name: "Riverbend Electric")
 
       # The ending's refs, after: the name and edit sequence the notification stored stay.
       operation.link_references(event_with("workflow_run.completed", "refs" => refs.slice("customer_ref"))) { customer }
-      expect(connection.quickbooks_record("80000001-1", kind: "customer"))
+      expect(connection.quickbooks_record("80000001-1", qb_kind: "customer"))
         .to have_attributes(edit_sequence: "17", name: "Riverbend Electric")
     end
 

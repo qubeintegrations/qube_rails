@@ -17,7 +17,7 @@ module QubeRails
   #       end
   #
   #       def ended(event)
-  #         link_added(event, kind: "invoice") # its TxnID, and the external_guid the run stamped
+  #         link_added(event, qb_kind: "invoice") # its TxnID, and the external_guid the run stamped
   #       end
   #     end
   #   end
@@ -505,9 +505,9 @@ module QubeRails
     # this run's connection (connection.qb_id_for), else { full_name: name }, or nil when there's
     # neither. Refer by id where you can: a name can match another record, or none after a
     # rename.
-    #   customer_ref: quickbooks_ref(record.customer, kind: "customer", name: record.customer&.name)
-    def quickbooks_ref(app_record, kind:, name: nil)
-      list_id = app_record && connection.qb_id_for(app_record, kind: kind)
+    #   customer_ref: quickbooks_ref(record.customer, qb_kind: "customer", name: record.customer&.name)
+    def quickbooks_ref(app_record, qb_kind:, name: nil)
+      list_id = app_record && connection.qb_id_for(app_record, qb_kind: qb_kind)
       return { list_id: list_id } if list_id
       return nil if name.nil? || name.to_s.empty?
 
@@ -520,8 +520,8 @@ module QubeRails
     # the run stamped the add with and QuickBooks echoes on the record it added. Your app never
     # makes or sends a GUID: qb_guid_for reads this one back for a resolve. Returns the row, or
     # nil when the ending carries no added record (another outcome) or links are held.
-    #   link_added(event, kind: "invoice") if event.outcome == "added"
-    def link_added(event, kind:, app_record: record)
+    #   link_added(event, qb_kind: "invoice") if event.outcome == "added"
+    def link_added(event, qb_kind:, app_record: record)
       output = event["output"]
       added = output.is_a?(Hash) ? output["record"] : nil
       return nil unless added.is_a?(Hash)
@@ -529,7 +529,7 @@ module QubeRails
       qb_id = added["txn_id"].to_s.empty? ? added["list_id"] : added["txn_id"]
       return nil if qb_id.to_s.empty?
 
-      connection.link(app_record, kind: kind, qb_id: qb_id, edit_sequence: added["edit_sequence"],
+      connection.link(app_record, qb_kind: qb_kind, qb_id: qb_id, edit_sequence: added["edit_sequence"],
                                   name: added["ref_number"] || added["full_name"],
                                   external_guid: added["external_guid"])
     end
@@ -538,13 +538,13 @@ module QubeRails
     # (or update) input takes it: { txn_id:, external_guid: }, each left out when there's none.
     #   def input
     #     { query: { operation: "time_tracking.query", params: { ... } },
-    #       **transaction_keys(record, kind: "time_tracking") }
+    #       **transaction_keys(record, qb_kind: "time_tracking") }
     #   end
-    def transaction_keys(app_record, kind:)
+    def transaction_keys(app_record, qb_kind:)
       return {} unless app_record
 
-      { txn_id: connection.qb_id_for(app_record, kind: kind),
-        external_guid: connection.qb_guid_for(app_record, kind: kind) }.compact
+      { txn_id: connection.qb_id_for(app_record, qb_kind: qb_kind),
+        external_guid: connection.qb_guid_for(app_record, qb_kind: qb_kind) }.compact
     end
 
     # Links the QuickBooks records a run settled to the records of yours your block returns for
@@ -566,7 +566,7 @@ module QubeRails
         next unless app_record
 
         kind = entry["type"].to_s.empty? ? entry["kind"] : entry["type"]
-        row = connection.link(app_record, kind: kind, qb_id: entry["list_id"],
+        row = connection.link(app_record, qb_kind: kind, qb_id: entry["list_id"],
                                           edit_sequence: entry["edit_sequence"], name: entry["full_name"])
         linked << row if row
       end
@@ -638,13 +638,13 @@ module QubeRails
     end
 
     def link_ending(event, how)
-      return link_added(event, kind: how) unless how.is_a?(Hash)
+      return link_added(event, qb_kind: how) unless how.is_a?(Hash)
 
       qb_id = Mapping.event_value(event, how[:qb_id])
       return if qb_id.to_s.empty?
 
       sequence = how[:edit_sequence] && Mapping.event_value(event, how[:edit_sequence])
-      connection.link(record, kind: how[:qb_kind], qb_id: qb_id, edit_sequence: sequence)
+      connection.link(record, qb_kind: how[:qb_kind], qb_id: qb_id, edit_sequence: sequence)
     end
 
     # Only a run's events and its notifications carry a reference: any other event posted to this

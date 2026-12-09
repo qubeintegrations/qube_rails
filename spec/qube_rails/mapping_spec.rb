@@ -66,9 +66,9 @@ RSpec.describe QubeRails::Mapping do
     end
 
     it "refers by ListID once linked on the run's connection, and adds nothing linked" do
-      connection.link(customer, kind: "customer", qb_id: "80000001-1")
-      connection.link(signs, kind: "item", qb_id: "80000002-1")
-      connection.link(account, kind: "class", qb_id: "80000003-1")
+      connection.link(customer, qb_kind: "customer", qb_id: "80000001-1")
+      connection.link(signs, qb_kind: "item", qb_id: "80000002-1")
+      connection.link(account, qb_kind: "class", qb_id: "80000003-1")
 
       input = operation.input
       expect(input[:params][:customer_ref]).to eq(list_id: "80000001-1")
@@ -100,7 +100,7 @@ RSpec.describe QubeRails::Mapping do
           line.description || "none"
         end
       end
-      connection.link(invoice, kind: "invoice", qb_id: "1F2-1")
+      connection.link(invoice, qb_kind: "invoice", qb_id: "1F2-1")
 
       expect(updater.new(invoice, run).input).to eq(
         txn_id: "1F2-1",
@@ -147,9 +147,9 @@ RSpec.describe QubeRails::Mapping do
                                           "refs" => refs }))
 
       expect(invoice.reload).to have_attributes(ref_number: "1043A", status: "sent")
-      expect(connection.qb_id_for(invoice, kind: "invoice")).to eq("1F2-1729800000")
-      expect(connection.qb_id_for(customer, kind: "customer")).to eq("80000001-1")
-      expect(connection.qb_id_for(signs, kind: "item")).to eq("80000002-1")
+      expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to eq("1F2-1729800000")
+      expect(connection.qb_id_for(customer, qb_kind: "customer")).to eq("80000001-1")
+      expect(connection.qb_id_for(signs, qb_kind: "item")).to eq("80000002-1")
     end
 
     it "links a records notification's records" do
@@ -157,7 +157,7 @@ RSpec.describe QubeRails::Mapping do
                    "record" => { "list_id" => "80000001-1", "full_name" => "Cedar Ridge Dental", "type" => "customer" } }]
       operation.notification(event("workflow_run.notification", "name" => "records", "data" => { "records" => records }))
 
-      expect(connection.qb_id_for(customer, kind: "customer")).to eq("80000001-1")
+      expect(connection.qb_id_for(customer, qb_kind: "customer")).to eq("80000001-1")
     end
 
     it "updates a failure's columns, from a helper" do

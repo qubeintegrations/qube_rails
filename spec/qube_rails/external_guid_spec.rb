@@ -20,19 +20,19 @@ RSpec.describe "An add's external_guid" do
                   added(run, "txn_id" => "T-1", "edit_sequence" => "17", "ref_number" => "1001",
                              "external_guid" => guid))
 
-    expect(connection.quickbooks_records.sole).to have_attributes(kind: "invoice", qb_id: "T-1", external_guid: guid,
+    expect(connection.quickbooks_records.sole).to have_attributes(qb_kind: "invoice", qb_id: "T-1", external_guid: guid,
                                                                   edit_sequence: "17", name: "1001", record: invoice)
-    expect(connection.qb_id_for(invoice, kind: "invoice")).to eq("T-1")
-    expect(connection.qb_guid_for(invoice, kind: "invoice")).to eq(guid)
+    expect(connection.qb_id_for(invoice, qb_kind: "invoice")).to eq("T-1")
+    expect(connection.qb_guid_for(invoice, qb_kind: "invoice")).to eq(guid)
   end
 
   it "reads nil for a record with no link, or a link made without one" do
     other = Invoice.create!(account: account, number: "1002")
-    connection.link(other, kind: "invoice", qb_id: "T-9")
+    connection.link(other, qb_kind: "invoice", qb_id: "T-9")
 
-    expect(connection.qb_guid_for(invoice, kind: "invoice")).to be_nil
-    expect(connection.qb_guid_for(other, kind: "invoice")).to be_nil
-    expect(connection.qb_guid_for(other, kind: "bill")).to be_nil
+    expect(connection.qb_guid_for(invoice, qb_kind: "invoice")).to be_nil
+    expect(connection.qb_guid_for(other, qb_kind: "invoice")).to be_nil
+    expect(connection.qb_guid_for(other, qb_kind: "bill")).to be_nil
   end
 
   it "is kept per connection and kind, never globally" do
@@ -42,23 +42,23 @@ RSpec.describe "An add's external_guid" do
                   added(first_run, "txn_id" => "T-1", "external_guid" => guid))
     QubeRails.run("run", (second_run = make_run(invoice, second)).id.to_s,
                   added(second_run, "txn_id" => "T-1", "external_guid" => other_guid))
-    connection.link(invoice, kind: "estimate", qb_id: "E-1", external_guid: "{00000000-0000-0000-0000-00000000000E}")
+    connection.link(invoice, qb_kind: "estimate", qb_id: "E-1", external_guid: "{00000000-0000-0000-0000-00000000000E}")
 
-    expect(connection.qb_guid_for(invoice, kind: "invoice")).to eq(guid)
-    expect(second.qb_guid_for(invoice, kind: "invoice")).to eq(other_guid)
-    expect(connection.qb_guid_for(invoice, kind: "estimate")).to eq("{00000000-0000-0000-0000-00000000000E}")
+    expect(connection.qb_guid_for(invoice, qb_kind: "invoice")).to eq(guid)
+    expect(second.qb_guid_for(invoice, qb_kind: "invoice")).to eq(other_guid)
+    expect(connection.qb_guid_for(invoice, qb_kind: "estimate")).to eq("{00000000-0000-0000-0000-00000000000E}")
     expect(QubeRails::QuickbooksRecord.where(qb_id: "T-1").pluck(:connection_id)).to contain_exactly(connection.id,
                                                                                                     second.id)
   end
 
   it "stays when the same id is linked again without one, and goes when another id replaces it" do
-    connection.link(invoice, kind: "invoice", qb_id: "T-1", external_guid: guid)
+    connection.link(invoice, qb_kind: "invoice", qb_id: "T-1", external_guid: guid)
 
-    connection.link(invoice, kind: "invoice", qb_id: "T-1", edit_sequence: "18")
-    expect(connection.qb_guid_for(invoice, kind: "invoice")).to eq(guid)
+    connection.link(invoice, qb_kind: "invoice", qb_id: "T-1", edit_sequence: "18")
+    expect(connection.qb_guid_for(invoice, qb_kind: "invoice")).to eq(guid)
 
-    connection.link(invoice, kind: "invoice", qb_id: "T-2")
-    expect(connection.qb_guid_for(invoice, kind: "invoice")).to be_nil
+    connection.link(invoice, qb_kind: "invoice", qb_id: "T-2")
+    expect(connection.qb_guid_for(invoice, qb_kind: "invoice")).to be_nil
   end
 
   describe "in an operation" do
@@ -69,19 +69,19 @@ RSpec.describe "An add's external_guid" do
       cancelled = QubeRails::Backend.parse(run_body("workflow_run.completed", run, "outcome" => "cancelled",
                                                                                "output" => { "refs" => {} }))
 
-      expect(operation.link_added(cancelled, kind: "invoice")).to be_nil
+      expect(operation.link_added(cancelled, qb_kind: "invoice")).to be_nil
       expect(connection.quickbooks_records).to be_empty
     end
 
     it "transaction_keys gives a resolve's txn_id and external_guid, leaving out what isn't kept" do
-      expect(operation.transaction_keys(invoice, kind: "invoice")).to eq({})
+      expect(operation.transaction_keys(invoice, qb_kind: "invoice")).to eq({})
 
-      connection.link(invoice, kind: "invoice", qb_id: "T-1")
-      expect(operation.transaction_keys(invoice, kind: "invoice")).to eq(txn_id: "T-1")
+      connection.link(invoice, qb_kind: "invoice", qb_id: "T-1")
+      expect(operation.transaction_keys(invoice, qb_kind: "invoice")).to eq(txn_id: "T-1")
 
-      connection.link(invoice, kind: "invoice", qb_id: "T-1", external_guid: guid)
-      expect(operation.transaction_keys(invoice, kind: "invoice")).to eq(txn_id: "T-1", external_guid: guid)
-      expect(operation.transaction_keys(nil, kind: "invoice")).to eq({})
+      connection.link(invoice, qb_kind: "invoice", qb_id: "T-1", external_guid: guid)
+      expect(operation.transaction_keys(invoice, qb_kind: "invoice")).to eq(txn_id: "T-1", external_guid: guid)
+      expect(operation.transaction_keys(nil, qb_kind: "invoice")).to eq({})
     end
   end
 

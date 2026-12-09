@@ -3,10 +3,15 @@
 ## 0.4.0 (unreleased)
 
 Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: one nullable column,
-`qube_quickbooks_records.external_guid`.
+`qube_quickbooks_records.external_guid`, and `qube_quickbooks_records.kind` renamed `qb_kind`.
 
 ### Changed
 
+- A link's QuickBooks kind is `qb_kind` everywhere: the `qube_quickbooks_records` column, a
+  link row's attribute, and the keyword of `Connection#link`, `qb_id_for`, `qb_guid_for`,
+  `find_linked`, `quickbooks_record`, `Operation#quickbooks_ref`, `link_added`,
+  `transaction_keys` and `ConnectionEvents#links_checked`. A webhook's `kind` fields are
+  unchanged.
 - `config.connection_events` is optional: it defaults to `"QubeRails::ConnectionEvents"`, the
   engine's own class, which applies each event and logs. An app that sets it keeps its class, and a
   name that isn't a class still raises on the first webhook. The webhook job, `LinkCheck` and
@@ -41,12 +46,12 @@ Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: one nu
   candidates apart (reference numbers aren't unique, and time entries have none).
   - `Connection#link` takes `external_guid:`. Linked again with another id and none, the row's
     GUID is dropped.
-  - `Connection#qb_guid_for(record, kind:)` reads it back, from the same link `qb_id_for` reads
+  - `Connection#qb_guid_for(record, qb_kind:)` reads it back, from the same link `qb_id_for` reads
     (per connection and kind), or nil.
-  - `Operation#link_added(event, kind:, app_record: record)` links the added record's `txn_id`
+  - `Operation#link_added(event, qb_kind:, app_record: record)` links the added record's `txn_id`
     (a list add's `list_id`), `edit_sequence`, `ref_number` (or `full_name`) and `external_guid`
     from `output.record`, and returns the row (nil when the ending carries no record).
-  - `Operation#transaction_keys(app_record, kind:)` gives `{ txn_id:, external_guid: }` for a
+  - `Operation#transaction_keys(app_record, qb_kind:)` gives `{ txn_id:, external_guid: }` for a
     resolve or update input, each left out when it isn't kept.
   - Migration `AddQubeQuickbooksRecordExternalGuid`.
 - `POST operations/:operation/:id` (`start_operation_path`, `QubeRails::StartsController`):
