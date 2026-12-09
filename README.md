@@ -718,11 +718,11 @@ module QuickbooksDesktop
       field "ref_number", from: "number"
       field "txn_date", from: "issued_at", as: :date
       field "memo", method: :memo
-      ref "customer_ref", to: "customer", kind: "customer", name: "name", required: true
+      ref "customer_ref", to: "customer", qb_kind: "customer", name: "name", required: true
       each "invoice_line_add", from: "lines" do
         field "amount", from: "total", as: :number
         field("other1") { |line| "line #{line.position}" }
-        ref "item_ref", to: "item", kind: "item", name: "name"
+        ref "item_ref", to: "item", qb_kind: "item", name: "name"
       end
       adds "customer", from: "customer", add: { name: "name", email: "email" }
     end
@@ -752,6 +752,8 @@ end
   operation's methods instead, and a block computes it on the operation; inside an `each`, both
   are given the row. `set path, value` sends a constant.
 - `ref` is `quickbooks_ref`: the record's ListID on the run's connection, else its name.
+  `qb_kind:` is the QuickBooks kind the link is kept under: a type (`customer`,
+  `item_service`), or a family that matches the one linked type in it (`item`).
   `required: true` raises `MissingReference` before anything is sent. `qb_id` and `qb_guid` send
   a record's linked id or GUID.
 - `each` maps a has-many, its paths relative to the row. `root: :record` reads from the record.
@@ -760,7 +762,7 @@ end
 - Every `ref` is linked back: a `records` notification or an ending that names its path links
   the QuickBooks record to yours.
 - `on outcome` is what the ending does: `link:` the kind an add's TxnID is linked under
-  (`link_added`), or `{ kind:, qb_id:, edit_sequence: }` from the event's paths; then `update:`
+  (`link_added`), or `{ qb_kind:, qb_id:, edit_sequence: }` from the event's paths; then `update:`
   the record's columns, each from the event's path (or `{ from:, as: }`, or `{ method: :name }`
   given the event); then `call:` the operation's methods, given the event. A subclass's `on` for
   an outcome replaces its parent's whole, `update:` included.

@@ -12,13 +12,13 @@ module QuickbooksDesktop
       field "ref_number", from: "number"
       field "txn_date", from: "issued_at", as: :date
       field "memo", method: :memo
-      ref "customer_ref", to: "customer", kind: "customer", name: "name", required: true
-      qb_id "class_ref.list_id", of: "account", kind: "class"
+      ref "customer_ref", to: "customer", qb_kind: "customer", name: "name", required: true
+      qb_id "class_ref.list_id", of: "account", qb_kind: "class"
       each "invoice_line_add", from: "lines" do
         field "desc", from: "description"
         field "amount", from: "amount", as: :number
         field("other1") { |line| "line #{line.id}" }
-        ref "item_ref", to: "item", kind: "item", name: "name"
+        ref "item_ref", to: "item", qb_kind: "item", name: "name"
       end
       adds "customer", from: "customer", add: { name: "name", email: "email" }, fields: { email: "email" }
     end

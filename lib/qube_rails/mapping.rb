@@ -12,10 +12,10 @@ module QubeRails
   #     mapping do
   #       field "txn_date", from: "approved_at", as: :date
   #       field "memo", method: :memo
-  #       ref "customer_ref", to: "customer", kind: "customer", name: "name", required: true
+  #       ref "customer_ref", to: "customer", qb_kind: "customer", name: "name", required: true
   #       each "invoice_line_add", from: "lines" do
   #         field "amount", from: "total", as: :number
-  #         ref "item_ref", to: "item", kind: "item", name: "name"
+  #         ref "item_ref", to: "item", qb_kind: "item", name: "name"
   #       end
   #     end
   #
@@ -59,25 +59,25 @@ module QubeRails
       end
 
       # The QuickBooks id (or GUID) linked to the record at `of` on the run's connection.
-      def qb_id(path, kind:, of: nil, as: nil, root: nil)
+      def qb_id(path, qb_kind:, of: nil, as: nil, root: nil)
         linked(path, of, root, guid: false) do |mapping, owner|
-          Mapping.convert(mapping.connection.qb_id_for(owner, kind: kind), as)
+          Mapping.convert(mapping.connection.qb_id_for(owner, kind: qb_kind), as)
         end
       end
 
-      def qb_guid(path, kind:, of: nil, root: nil)
+      def qb_guid(path, qb_kind:, of: nil, root: nil)
         linked(path, of, root, guid: true) do |mapping, owner|
-          mapping.connection.qb_guid_for(owner, kind: kind)
+          mapping.connection.qb_guid_for(owner, kind: qb_kind)
         end
       end
 
       # The record at `to` as a reference: its ListID on the run's connection, else its name.
-      def ref(path, to:, kind:, name: nil, required: false, root: nil)
+      def ref(path, to:, qb_kind:, name: nil, required: false, root: nil)
         key = path.split(".").last
         owner = ->(mapping, row) { Mapping.dig(mapping.scope(row, root), to) }
         add(path, link: owner) do |mapping, row|
           record = owner.call(mapping, row)
-          value = mapping.quickbooks_ref(record, kind: kind, name: name && Mapping.dig(record, name))
+          value = mapping.quickbooks_ref(record, kind: qb_kind, name: name && Mapping.dig(record, name))
           if value.nil? && required
             raise MissingReference, "#{key}: #{to} has no QuickBooks link and no name"
           end

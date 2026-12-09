@@ -81,7 +81,7 @@ RSpec.describe QubeRails::Mapping do
       updater = Class.new(QubeRails::Operation) do
         workflow "upsert", slug: "update_invoice"
         mapping do
-          qb_id "txn_id", kind: "invoice"
+          qb_id "txn_id", qb_kind: "invoice"
           within "update" do
             field "memo", method: :format
             within "lines" do

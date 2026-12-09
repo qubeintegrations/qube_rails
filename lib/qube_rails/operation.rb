@@ -306,14 +306,25 @@ module QubeRails
     end
 
     # What an ending does, after the mapping links its refs: link: the kind an add's TxnID is
-    # linked under (link_added), or { kind:, qb_id:, edit_sequence: } read from the event's
+    # linked under (link_added), or { qb_kind:, qb_id:, edit_sequence: } read from the event's
     # paths; then update: the record's columns, each from the event's path
     # ("output.record.ref_number"), { from:, as: }, or { method: :name } given the event; then
     # call: the operation's methods, given the event.
     #   on "added", link: "invoice", update: { number: "output.record.ref_number" }
     def self.on(outcome, link: nil, update: {}, call: [])
+      check_link(outcome, link) if link.is_a?(Hash)
       own_endings[outcome.to_s] = { link: link, update: update.to_h, call: Array(call) }
     end
+
+    def self.check_link(outcome, link)
+      unknown = link.keys.map(&:to_sym) - %i[qb_kind qb_id edit_sequence]
+      missing = %i[qb_kind qb_id].reject { |key| link[key] }
+      return if unknown.empty? && missing.empty?
+
+      raise ArgumentError, "QuBe Sync: on #{outcome.to_s.inspect}: link: takes qb_kind:, qb_id: and " \
+                           "edit_sequence:#{unknown.empty? ? "" : ", not #{unknown.join(", ")}"}"
+    end
+    private_class_method :check_link
 
     def self.endings
       inherited = superclass.respond_to?(:endings) ? superclass.endings : {}
@@ -633,7 +644,7 @@ module QubeRails
       return if qb_id.to_s.empty?
 
       sequence = how[:edit_sequence] && Mapping.event_value(event, how[:edit_sequence])
-      connection.link(record, kind: how[:kind], qb_id: qb_id, edit_sequence: sequence)
+      connection.link(record, kind: how[:qb_kind], qb_id: qb_id, edit_sequence: sequence)
     end
 
     # Only a run's events and its notifications carry a reference: any other event posted to this
