@@ -38,7 +38,7 @@ jobs:
           ruby-version: "2.7"
       - run: bin/syntax-check-2.7
 
-  # SQLite has no row locks, so the double-click specs run only here (and with DB=mysql locally).
+  # SQLite has no row locks, so the double-click specs run only on these.
   postgres:
     runs-on: ubuntu-latest
     services:
@@ -53,6 +53,28 @@ jobs:
     env:
       DB: postgres
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/qube_rails_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - run: bundle exec rspec
+
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: qube_rails_test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -proot" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DB: mysql
+      DATABASE_URL: mysql2://root:root@127.0.0.1:3306/qube_rails_test
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1

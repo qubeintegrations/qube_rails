@@ -40,7 +40,7 @@ ActiveRecord::Schema.define do
     t.integer :account_id
     t.string :name
     t.string :full_name
-    t.decimal :price
+    t.decimal :price, precision: 15, scale: 5 # QuickBooks PRICETYPE; MySQL defaults to scale 0
     t.boolean :active, default: true, null: false
     t.timestamps
   end
@@ -53,6 +53,6 @@ ActiveRecord::Schema.define do
     t.integer :invoice_id
     t.integer :item_id
     t.string :description
-    t.decimal :amount
+    t.decimal :amount, precision: 15, scale: 2 # QuickBooks AMTTYPE
   end
 end
