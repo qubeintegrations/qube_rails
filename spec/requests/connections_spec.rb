@@ -146,7 +146,7 @@ RSpec.describe "Onboarding", type: :request do
     end
 
     it "makes another with new: true, for a second company file" do
-      make_connection(account, qube_id: "conn-q-pending", status: "pending")
+      travel_to(1.minute.ago) { make_connection(account, qube_id: "conn-q-pending", status: "pending") }
       stub_request(:post, api_url("/connections"))
         .to_return(json_data("id" => "conn-q-2", "links" => { "onboarding" => onboarding }))
 
@@ -158,7 +158,7 @@ RSpec.describe "Onboarding", type: :request do
     end
 
     it "reads new as a boolean: 1 and \"1\" make another, false and \"0\" don't" do
-      pending_row = make_connection(account, qube_id: "conn-q-pending", status: "pending")
+      pending_row = travel_to(1.minute.ago) { make_connection(account, qube_id: "conn-q-pending", status: "pending") }
       stub_request(:post, api_url("/connections"))
         .to_return(json_data("id" => "conn-q-2", "links" => { "onboarding" => onboarding }),
                    json_data("id" => "conn-q-3", "links" => { "onboarding" => onboarding }))
@@ -169,7 +169,10 @@ RSpec.describe "Onboarding", type: :request do
       [false, "0"].each { |value| post "/quickbooks/connections", params: { new: value }, headers: signed_in }
       expect(QubeRails::Connection.owned_by(account).to_a).to eq([pending_row])
 
-      [1, "1"].each { |value| post "/quickbooks/connections", params: { new: value }, headers: signed_in }
+      # A minute apart, so the second isn't taken as the first's double click.
+      [1, "1"].each_with_index do |value, i|
+        travel_to(i.minutes.from_now) { post "/quickbooks/connections", params: { new: value }, headers: signed_in }
+      end
       expect(QubeRails::Connection.owned_by(account).count).to eq(3)
     end
 
@@ -202,6 +205,108 @@ RSpec.describe "Onboarding", type: :request do
       expect(row.reload.qube_id).to eq("conn-q-lost")
       expect(a_request(:post, api_url("/connections"))).not_to have_been_made
       expect(response).to redirect_to(onboarding)
+    end
+
+    it "takes the connection a click it waited on made, rather than making a second" do
+      row = make_connection(account, qube_id: nil, status: "pending")
+      # The other click's create returns while this one waits on the row's lock (lock! reads the
+      # row again; SQLite, with no row locks, only reads it again).
+      allow_any_instance_of(QubeRails::Connection).to receive(:reload).and_wrap_original do |original, *args, &block|
+        QubeRails::Connection.where(id: row.id).update_all(qube_id: "conn-q-first")
+        original.call(*args, &block)
+      end
+      stub_request(:put, api_url("/connections/conn-q-first")).to_return(json_data({}))
+      stub_request(:post, api_url("/connections/conn-q-first/onboarding-url"))
+        .to_return(json_data("links" => { "onboarding" => onboarding }))
+
+      post "/quickbooks/connections", headers: signed_in
+
+      expect(response).to redirect_to(onboarding)
+      expect(a_request(:post, api_url("/connections"))).not_to have_been_made
+      expect(a_request(:get, api_url("/connections"))).not_to have_been_made
+      expect(QubeRails::Connection.owned_by(account).to_a).to eq([row])
+    end
+
+    it "with new: true, uses a row QuBe Sync never made rather than writing another" do
+      row = travel_to(1.minute.ago) { make_connection(account, qube_id: nil, status: "pending") }
+      stub_request(:get, api_url("/connections")).to_return(json_data([]))
+      stub_request(:post, api_url("/connections"))
+        .to_return(json_data("id" => "conn-q-2", "links" => { "onboarding" => onboarding }))
+
+      post "/quickbooks/connections", params: { new: true }, headers: signed_in
+
+      expect(QubeRails::Connection.owned_by(account).to_a).to eq([row])
+      expect(row.reload.qube_id).to eq("conn-q-2")
+      expect(a_request(:post, api_url("/connections"))).to have_been_made.once
+    end
+
+    it "with new: true and a name, takes only a row of that name, so a lost create stays adoptable" do
+      other = make_connection(account, qube_id: nil, status: "pending")
+      other.update!(name: "Warehouse")
+      recent = make_connection(account, qube_id: "conn-q-office", status: "pending")
+      recent.update!(name: "Office")
+      stub_request(:post, api_url("/connections"))
+        .to_return(json_data("id" => "conn-q-2", "links" => { "onboarding" => onboarding }))
+
+      post "/quickbooks/connections", params: { new: true, name: "Second file" }, headers: signed_in
+
+      expect(QubeRails::Connection.owned_by(account).count).to eq(3)
+      expect(other.reload).to have_attributes(name: "Warehouse", qube_id: nil)
+      expect(QubeRails::Connection.find_by(qube_id: "conn-q-2")).to have_attributes(name: "Second file")
+    end
+
+    it "with new: true, sends a click right after another's create to that connection's setup" do
+      first = make_connection(account, qube_id: "conn-q-first", status: "pending")
+      stub_request(:put, api_url("/connections/conn-q-first")).to_return(json_data({}))
+      stub_request(:post, api_url("/connections/conn-q-first/onboarding-url"))
+        .to_return(json_data("links" => { "onboarding" => onboarding }))
+
+      post "/quickbooks/connections", params: { new: true }, headers: signed_in
+
+      expect(response).to redirect_to(onboarding)
+      expect(QubeRails::Connection.owned_by(account).to_a).to eq([first])
+      expect(a_request(:post, api_url("/connections"))).not_to have_been_made
+    end
+
+    # Two clicks on their own database connections, committing as the app's would (a
+    # transactional test pins one shared connection, whose own monitor would serialize them). Row
+    # locks need a database that has them: run with DB=postgres or DB=mysql.
+    context "with each click on its own database connection" do
+      self.use_transactional_tests = false
+
+      [{}, { new: true }].each do |params|
+        it "makes one row and one QuBe Sync connection for a double click#{" with new: true" if params[:new]}",
+           if: !QubeRails::Connection.connection.adapter_name.match?(/sqlite/i) do
+          own_connection = ->(&work) { Thread.new { ActiveRecord::Base.connection_pool.with_connection(&work) }.value }
+          account_id = own_connection.call { Account.create!(name: "Double click").id }
+          stub_request(:post, api_url("/connections")).to_return do
+            sleep 0.5
+            json_data("id" => "conn-q-#{SecureRandom.hex(4)}", "links" => { "onboarding" => onboarding })
+          end
+          stub_request(:put, %r{/connections/conn-q-\w+\z}).to_return(json_data({}))
+          stub_request(:post, %r{/connections/conn-q-\w+/onboarding-url\z})
+            .to_return(json_data("links" => { "onboarding" => onboarding }))
+
+          clicks = Array.new(2) do
+            Thread.new do
+              ActiveRecord::Base.connection_pool.with_connection do
+                session = ActionDispatch::Integration::Session.new(Rails.application)
+                session.post "/quickbooks/connections", params: params, headers: { "X-Account" => account_id.to_s }
+                session.response.status
+              end
+            end
+          end
+
+          expect(clicks.map(&:value)).to eq([303, 303])
+          expect(own_connection.call { QubeRails::Connection.where(owner_id: account_id).count }).to eq(1)
+          expect(a_request(:post, api_url("/connections"))).to have_been_made.once
+        ensure
+          own_connection&.call do
+            QubeRails::Connection.where(owner_id: account_id).delete_all
+            Account.where(id: account_id).delete_all
+          end
+        end
+      end
     end
 
     it "is behind the app's sign-in" do

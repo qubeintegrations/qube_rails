@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A double click on Connect (or Connect in a second tab while the first is still waiting on QuBe
+  Sync) made two QuBe Sync connections, or two rows. Finding or writing the row now runs under a
+  lock on the account's row (on SQLite, the database's write lock), and the create under the
+  connection row's lock, read again once held, so the second click takes the first's connection.
+  On SQLite, which has no row locks, the create only reads the row again first.
+- `new: true` ("Connect another company file") reuses a row QuBe Sync never made, and a pending
+  row made in the last 10 seconds (its double click's first), rather than writing another. When a
+  `name` is sent, only a row of that name is reused.
+
 ## 0.4.0 (2026-12-09)
 
 Run `bin/rails qube_rails:install:migrations` and `bin/rails db:migrate`: four nullable columns

@@ -14,7 +14,8 @@ module QubeRails
     # name. Best clicked on the computer where QuickBooks is installed. It sends the account's
     # newest connection that has never connected (pending, or its setup cancelled) back through
     # setup, so clicking Connect again doesn't pile up connections; it makes a new one when the
-    # account has none, or with new: true (a "Connect another company file" button). A new row is
+    # account has none, or with new: true (a "Connect another company file" button, which still
+    # reuses a row QuBe Sync never made); a double click makes one (claim_row). A new row is
     # written first, so the connection's webhook URL names it; if QuBe Sync doesn't answer, the
     # row is left without a qube_id and the next click picks it up. Until connection.connected
     # comes, show it as waiting for QuickBooks: the setup doesn't come back here.
@@ -41,8 +42,8 @@ module QubeRails
       end
       return send_to_setup(connection) if connection
 
-      send_to_setup(QubeRails::Connection.create!(owner: account, name: connection_name, status: "pending",
-                                                  connection_type: type), fresh: true)
+      connection, fresh = claim_row(account, type)
+      send_to_setup(connection, fresh: fresh)
     end
 
     # POST /quickbooks/connections/:id/onboarding: sends one of the signed-in account's
@@ -209,23 +210,76 @@ module QubeRails
       name.empty? ? nil : name[0, 255]
     end
 
+    # How recent a pending row a "Connect another" click takes as its double click's first.
+    DOUBLE_CLICK_WINDOW = 10
+
+    # [row, fresh]: the account's row of type that QuBe Sync never made, or one made in the last
+    # DOUBLE_CLICK_WINDOW seconds and still pending (a double click's first, whose create was
+    # quicker than the second click), else a new one (fresh). A click that sends a name takes
+    # only a row of that name: adopting a lost create matches it by name. Under a lock on the
+    # account's own row, held only for the lookup and the insert, so two clicks at once find the
+    # same row.
+    def claim_row(account, type)
+      account.class.transaction do
+        QubeRails::Connection.transaction do
+          lock_for_claim(account)
+          rows = QubeRails::Connection.owned_by(account).never_connected.where(connection_type: type)
+          rows = rows.where(name: connection_name) if connection_name
+          found = rows.find_by(qube_id: nil) ||
+                  rows.where(status: "pending").where("created_at > ?", DOUBLE_CLICK_WINDOW.seconds.ago).first
+          next [found, false] if found
+
+          [QubeRails::Connection.create!(owner: account, name: connection_name, status: "pending",
+                                         connection_type: type), true]
+        end
+      end
+    end
+
+    # SQLite drops FOR UPDATE, and before Rails 8 begins transactions DEFERRED: there a write
+    # first (one that changes no row) takes its write lock, so a second click waits for the first.
+    def lock_for_claim(account)
+      if QubeRails::Connection.connection.adapter_name.match?(/sqlite/i)
+        QubeRails::Connection.where("1 = 0").update_all(updated_at: Time.now)
+      else
+        account.class.unscoped.where(account.class.primary_key => account.id).lock.pluck(account.class.primary_key)
+      end
+    end
+
     # fresh: a row this request wrote, which no earlier create can have been made for. link: the
     # connection's link to send them to, else its onboarding (a page QuBe Sync has no link for).
     def send_to_setup(connection, fresh: false, link: "onboarding")
-      # An earlier create that landed before its id was saved: that connection, not a second one.
-      connection.adopt_qube_connection if !fresh && connection.qube_id.to_s.empty?
-      if connection.qube_id
+      made = connection.qube_id.to_s.empty? ? make_qube_connection(connection, fresh) : nil
+      unless made
         QubeRails.client.update_connection(connection.qube_id, webhook_url: connection.webhook_url)
         made = QubeRails.client.regenerate_onboarding(connection.qube_id)
-      else
-        made = QubeRails.client.create_connection(webhook_url: connection.webhook_url, name: connection.name,
-                                                  type: connection.connection_type)
-        connection.update!(qube_id: made["id"])
       end
 
       # 303, so the browser follows the POST with a GET.
       target = made.dig("links", link) || made.dig("links", "onboarding")
       redirect_to target, allow_other_host: true, status: :see_other
+    end
+
+    # QuBe Sync's create for a row without a qube_id, or nil when the row has one by then. Under
+    # the row's lock, read again, so a click that waited on another's create takes its connection
+    # rather than making a second. SQLite has no row locks, and holding its one write lock over a
+    # call to QuBe Sync would hold up every write in the app, so there the row is only read again.
+    def make_qube_connection(connection, fresh)
+      locked = !connection.class.connection.adapter_name.match?(/sqlite/i)
+      create = -> { connection.qube_id.to_s.empty? ? create_qube_connection(connection, fresh) : nil }
+      return connection.with_lock(&create) if locked
+
+      connection.reload
+      create.call
+    end
+
+    def create_qube_connection(connection, fresh)
+      # An earlier create that landed before its id was saved: that connection, not a second one.
+      return nil if !fresh && connection.adopt_qube_connection
+
+      made = QubeRails.client.create_connection(webhook_url: connection.webhook_url, name: connection.name,
+                                                type: connection.connection_type)
+      connection.update!(qube_id: made["id"])
+      made
     end
   end
 end
