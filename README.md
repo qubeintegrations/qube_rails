@@ -805,8 +805,15 @@ end
 
 ```erb
 <%= render "qube_rails/error" %>
-<%= button_to "Send to QuickBooks", qube_rails.start_operation_path(operation: "create_invoice", id: @invoice) %>
+<% if QubeRails::SyncStatus.latest(@invoice, operation: "create_invoice").offer_start? %>
+  <%= button_to "Send to QuickBooks", qube_rails.start_operation_path(operation: "create_invoice", id: @invoice) %>
+<% end %>
 ```
+
+`offer_start?` shows the button only when a start makes sense: not sent, done, or failed or
+cancelled with no link on the connection (`retry?`). Never while a run is sending or waiting on an
+answer, nor once the record is in QuickBooks, nor after a `realtime_required` refusal, where the
+run's status block offers its own Try again.
 
 `POST operations/:operation/:id` (`start_operation_path`) does this:
 
@@ -1073,6 +1080,7 @@ status.status       # :not_sent, :sending, :needs_answer, :in_quickbooks, :done,
 status.qb_id        # its QuickBooks id on this connection, when it's linked
 status.error        # a failed run's error
 status.retry?       # whether starting again makes sense (failed or cancelled, and not linked)
+status.offer_start? # whether the page shows its start button (not sent, done, or retry? unless realtime_required)
 status.unconfirmed? # a start QuBe Sync hasn't confirmed: run.retry_start!
 status.summary_text # "In QuickBooks", "Needs your answer", "Couldn't sync"
 status.run&.reason_text # why it failed or was cancelled, as a sentence, or nil

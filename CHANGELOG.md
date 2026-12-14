@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- `SyncStatus#offer_start?`: whether a record's page shows its start button ("Send to
+  QuickBooks"). True when not sent or done, and when failed or cancelled with no link (`retry?`)
+  unless the start was refused as `realtime_required` (its status block offers Try again). Never
+  while sending or waiting on an answer. Checked against `spec/fixtures/start_offer_vectors.json`,
+  the table every library shares.
+
 ### Fixed
 
 - A double click on Connect (or Connect in a second tab while the first is still waiting on QuBe
