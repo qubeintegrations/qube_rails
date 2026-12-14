@@ -1,0 +1,17 @@
+{
+  "_comment": "Whether a record's page offers its start button (\"Send to QuickBooks\"), from its sync status. The source for every library: qube_sync_elixir copies it with mix qube_sync.engine, and qube_sync_python and qube_sync_node keep identical copies. linked: the record has a QuickBooks link on the connection. realtime_required: the latest run was refused because the start needs a realtime connection, so the status block shows its own Try again.",
+  "cases": [
+    { "name": "never sent", "status": "not_sent", "linked": false, "realtime_required": false, "offer_start": true },
+    { "name": "a run starting or running", "status": "sending", "linked": false, "realtime_required": false, "offer_start": false },
+    { "name": "a run sending again for a linked record", "status": "sending", "linked": true, "realtime_required": false, "offer_start": false },
+    { "name": "a run waiting on an answer", "status": "needs_answer", "linked": false, "realtime_required": false, "offer_start": false },
+    { "name": "in QuickBooks", "status": "in_quickbooks", "linked": true, "realtime_required": false, "offer_start": false },
+    { "name": "completed and linked nothing", "status": "done", "linked": false, "realtime_required": false, "offer_start": true },
+    { "name": "failed, not in QuickBooks", "status": "failed", "linked": false, "realtime_required": false, "offer_start": true },
+    { "name": "failed after the record was linked", "status": "failed", "linked": true, "realtime_required": false, "offer_start": false },
+    { "name": "refused as realtime_required (the status block offers Try again)", "status": "failed", "linked": false, "realtime_required": true, "offer_start": false },
+    { "name": "refused as realtime_required for a linked record", "status": "failed", "linked": true, "realtime_required": true, "offer_start": false },
+    { "name": "cancelled, not in QuickBooks", "status": "cancelled", "linked": false, "realtime_required": false, "offer_start": true },
+    { "name": "cancelled after the record was linked", "status": "cancelled", "linked": true, "realtime_required": false, "offer_start": false }
+  ]
+}

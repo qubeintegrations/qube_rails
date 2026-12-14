@@ -13,6 +13,7 @@ module QubeRails
   #   status.error     # a failed run's error ({ "code", "type", "message", "quickbooks_message",
   #                    #   "hint" }, or an older run's sentence), else nil
   #   status.retry?    # whether starting it again makes sense
+  #   status.offer_start? # whether the record's page shows its start button
   #
   # Per connection: an invoice can be in one company file and not another.
   #
@@ -126,6 +127,14 @@ module QubeRails
     # Not while a run is going: a start then returns that run.
     def retry?
       (failed? || cancelled?) && link.nil?
+    end
+
+    # Whether a record's page offers its start button: not sent, done, or worth a retry. Not after
+    # a realtime_required refusal: the run's status block offers its own Try again.
+    def offer_start?
+      return true if not_sent? || done?
+
+      retry? && !run&.realtime_required?
     end
 
     # Where it stands, in one plain sentence for a person (the run's, QubeRails::Run#summary_text,
