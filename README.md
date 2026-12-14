@@ -808,12 +808,13 @@ end
 <% if QubeRails::SyncStatus.latest(@invoice, operation: "create_invoice").offer_start? %>
   <%= button_to "Send to QuickBooks", qube_rails.start_operation_path(operation: "create_invoice", id: @invoice) %>
 <% end %>
+<%= render "qube_rails/run_status", record: @invoice, operation: "create_invoice" %>
 ```
 
-`offer_start?` shows the button only when a start makes sense: not sent, done, or failed or
+Render the run status with the button: `offer_start?` shows the button only when a start makes sense: not sent, done, or failed or
 cancelled with no link on the connection (`retry?`). Never while a run is sending or waiting on an
 answer, nor once the record is in QuickBooks, nor after a `realtime_required` refusal, where the
-run's status block offers its own Try again.
+run status offers its own Try again.
 
 `POST operations/:operation/:id` (`start_operation_path`) does this:
 

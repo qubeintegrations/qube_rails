@@ -276,13 +276,14 @@ RSpec.describe "Onboarding", type: :request do
 
       [{}, { new: true }].each do |params|
         it "makes one row and one QuBe Sync connection for a double click#{" with new: true" if params[:new]}",
-           if: !QubeRails::Connection.connection.adapter_name.match?(/sqlite/i) do
+           if: !QubeRails::Connection.connection_db_config.adapter.to_s.match?(/sqlite/i) do
           own_connection = ->(&work) { Thread.new { ActiveRecord::Base.connection_pool.with_connection(&work) }.value }
           account_id = own_connection.call { Account.create!(name: "Double click").id }
           stub_request(:post, api_url("/connections")).to_return do
             sleep 0.5
             json_data("id" => "conn-q-#{SecureRandom.hex(4)}", "links" => { "onboarding" => onboarding })
           end
+          stub_request(:get, api_url("/connections")).to_return(json_data([]))
           stub_request(:put, %r{/connections/conn-q-\w+\z}).to_return(json_data({}))
           stub_request(:post, %r{/connections/conn-q-\w+/onboarding-url\z})
             .to_return(json_data("links" => { "onboarding" => onboarding }))

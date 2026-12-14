@@ -238,7 +238,7 @@ module QubeRails
     # SQLite drops FOR UPDATE, and before Rails 8 begins transactions DEFERRED: there a write
     # first (one that changes no row) takes its write lock, so a second click waits for the first.
     def lock_for_claim(account)
-      if QubeRails::Connection.connection.adapter_name.match?(/sqlite/i)
+      if QubeRails::Connection.connection_db_config.adapter.to_s.match?(/sqlite/i)
         QubeRails::Connection.where("1 = 0").update_all(updated_at: Time.now)
       else
         account.class.unscoped.where(account.class.primary_key => account.id).lock.pluck(account.class.primary_key)
@@ -264,7 +264,7 @@ module QubeRails
     # rather than making a second. SQLite has no row locks, and holding its one write lock over a
     # call to QuBe Sync would hold up every write in the app, so there the row is only read again.
     def make_qube_connection(connection, fresh)
-      locked = !connection.class.connection.adapter_name.match?(/sqlite/i)
+      locked = !connection.class.connection_db_config.adapter.to_s.match?(/sqlite/i)
       create = -> { connection.qube_id.to_s.empty? ? create_qube_connection(connection, fresh) : nil }
       return connection.with_lock(&create) if locked
 
