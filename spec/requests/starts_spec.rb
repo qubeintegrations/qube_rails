@@ -26,7 +26,7 @@ RSpec.describe "Starting an operation", type: :request do
       .to eq("/operations/create_invoice/7")
   end
 
-  it "starts a mapped operation with its mapping's input, finding the record through records_for" do
+  it "starts a declared operation with its input block, finding the record through records_for" do
     connection = make_connection(account)
     invoice.update!(customer: Customer.create!(account: account, name: "Cedar Ridge Dental"))
     started = stub_start(connection).with do |request|

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0 (2026-12-16)
+
+### Changed
+
+- **Breaking:** a declared operation's `mapping do ... end` is now `input do ... end`, and a
+  shared class is named with `input InvoiceMapping`. The block builds the run's input, which is
+  what the name now says. `mapping` is gone, with no alias.
+
+### Added
+
+- `adds method: :name` in an input block: one of the operation's methods returns the adds (an
+  array of `{ kind:, add:, fields: }`, or nil), for adds the record's own fields can't describe,
+  such as a customer built from whichever of two records the invoice has.
+
 ## 0.4.1 (2026-12-14)
 
 ### Added

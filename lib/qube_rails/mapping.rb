@@ -2,14 +2,14 @@
 
 module QubeRails
   # How an operation's record becomes its run's input; what an ending writes back is the operation's `on`.
-  # Declare it in the operation with a `mapping` block (or name a QubeRails::Mapping subclass):
+  # Declare it in the operation with an `input` block (or name a QubeRails::Mapping subclass):
   #
   #   class CreateInvoice < QubeRails::Operation
   #     workflow "add_transaction"
   #     sends "invoice.create"
   #     model Invoice, includes: { lines: :item }
   #
-  #     mapping do
+  #     input do
   #       field "txn_date", from: "approved_at", as: :date
   #       field "memo", method: :memo
   #       ref "customer_ref", to: "customer", qb_kind: "customer", name: "name", required: true
@@ -110,7 +110,15 @@ module QubeRails
 
       # A record for the run to add when QuickBooks has none by its name: left out once the record
       # at `from` is linked on the connection. add: and fields: name the record's own fields.
-      def adds(kind, from:, add:, fields: {}, root: nil)
+      # Or method: an operation method that returns an array of adds ({ kind:, add:, fields: }), or nil.
+      def adds(kind = nil, from: nil, add: nil, fields: {}, root: nil, method: nil)
+        if method
+          raise ArgumentError, "QuBe Sync: adds takes method: alone" if kind || from || add
+
+          return @entries << { adds: { method: method } }
+        end
+        raise ArgumentError, "QuBe Sync: adds needs a kind, from: and add:, or method:" unless kind && from && add
+
         @entries << { adds: { kind: kind, from: from, root: root, add: add, fields: fields } }
       end
 
@@ -167,7 +175,7 @@ module QubeRails
         declarations.within(path, &block)
       end
 
-      def adds(kind, **options)
+      def adds(kind = nil, **options)
         declarations.adds(kind, **options)
       end
 
@@ -237,14 +245,15 @@ module QubeRails
 
     # Each record the run adds when QuickBooks has none by its name.
     def quickbooks_adds
-      self.class.declarations.entries.filter_map do |entry|
+      self.class.declarations.entries.flat_map do |entry|
         add = entry[:adds]
-        next unless add
+        next [] unless add
+        next Array(helper(add[:method])) if add[:method]
 
         owner = Mapping.dig(scope(record, add[:root]), add[:from])
-        next if owner.nil? || connection.qb_id_for(owner, qb_kind: add[:kind])
+        next [] if owner.nil? || connection.qb_id_for(owner, qb_kind: add[:kind])
 
-        { kind: add[:kind], add: add_fields(owner, add[:add]), fields: add_fields(owner, add[:fields]) }
+        [{ kind: add[:kind], add: add_fields(owner, add[:add]), fields: add_fields(owner, add[:fields]) }]
       end
     end
 

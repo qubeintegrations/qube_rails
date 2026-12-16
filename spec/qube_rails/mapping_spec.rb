@@ -35,8 +35,8 @@ RSpec.describe QubeRails::Mapping do
         .to raise_error(ActiveRecord::RecordNotFound)
     end
 
-    it "names its mapping block's class after the operation" do
-      expect(QuickbooksDesktop::SendInvoice.mapping).to eq(QuickbooksDesktop::SendInvoice::Mapping)
+    it "names its input block's class after the operation" do
+      expect(QuickbooksDesktop::SendInvoice.input).to eq(QuickbooksDesktop::SendInvoice::Mapping)
       expect(QuickbooksDesktop::SendInvoice::Mapping.superclass).to eq(described_class)
     end
 
@@ -80,7 +80,7 @@ RSpec.describe QubeRails::Mapping do
     it "nests paths with within when the workflow takes no operation body, calling the operation's helpers" do
       updater = Class.new(QubeRails::Operation) do
         workflow "upsert", slug: "update_invoice"
-        mapping do
+        input do
           qb_id "txn_id", qb_kind: "invoice"
           within "update" do
             field "memo", method: :format
@@ -113,10 +113,41 @@ RSpec.describe QubeRails::Mapping do
       op = Class.new(QubeRails::Operation) do
         workflow "add_transaction", slug: "shared"
         sends "invoice.create"
-        mapping shared
+        input shared
       end
 
       expect(op.new(invoice, run).input).to eq(operation: "invoice.create", params: { ref_number: "1043" })
+    end
+
+    it "takes adds from an operation method, left out when it returns none" do
+      op = Class.new(QubeRails::Operation) do
+        workflow "add_transaction", slug: "computed_adds"
+        sends "invoice.create"
+        input do
+          field "ref_number", from: "number"
+          adds method: :customer_adds
+        end
+
+        def customer_adds
+          return if record.number == "none"
+
+          [{ kind: "customer", add: { name: "Walk-in #{record.number}" } }]
+        end
+      end
+
+      expect(op.new(invoice, run).input).to eq(
+        operation: "invoice.create", params: { ref_number: "1043" },
+        adds: [{ kind: "customer", add: { name: "Walk-in 1043" } }]
+      )
+      invoice.number = "none"
+      expect(op.new(invoice, run).input).not_to have_key(:adds)
+    end
+
+    it "refuses adds with method: and a kind, from: or add:" do
+      expect { Class.new(described_class) { adds "customer", method: :customer_adds } }
+        .to raise_error(ArgumentError, /adds takes method: alone/)
+      expect { Class.new(described_class) { adds "customer", from: "customer" } }
+        .to raise_error(ArgumentError, /adds needs a kind, from: and add:, or method:/)
     end
 
     it "refuses a field with no source, or two" do
@@ -129,7 +160,7 @@ RSpec.describe QubeRails::Mapping do
       op = Class.new(QubeRails::Operation) do
         workflow "add_transaction", slug: "linked_items"
         sends "invoice.create"
-        mapping do
+        input do
           each "invoice_line_add", from: "lines" do
             ref "item_ref", to: "item", qb_kind: "item", linked: true
           end

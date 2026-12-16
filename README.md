@@ -716,18 +716,18 @@ answer twice itself, within 60 seconds, with the same key.)
 
 ### Declared operations
 
-An operation whose input is a mapping of its record can declare it instead of writing `input`
-and its handlers. The engine builds the input and applies each ending:
+An operation whose input is built from its record can declare it in an `input` block instead
+of writing an `input` method and its handlers. The engine builds the input and applies each ending:
 
 ```ruby
 module QuickbooksDesktop
   class CreateInvoice < QubeRails::Operation
     workflow "add_transaction" # WORKFLOW, and SLUG "create_invoice" from the class's name
-    sends "invoice.create"     # the input's operation; the mapping is its params
+    sends "invoice.create"     # the input's operation; the input block is its params
     model Invoice, includes: { lines: :item } # how a run finds its record again
     adds_to_quickbooks
 
-    mapping do
+    input do
       field "ref_number", from: "number"
       field "txn_date", from: "issued_at", as: :date
       field "memo", method: :memo
@@ -758,7 +758,7 @@ end
 ```
 
 - `sends` names the QuickBooks operation, for a workflow that takes one with its body
-  (`add_transaction`): the input is `{ operation:, params: }`, and the mapping's paths are the
+  (`add_transaction`): the input is `{ operation:, params: }`, and the input block's paths are the
   body's. Without `sends` they're the input's, and `within "update" do ... end` nests them.
 - `field path, from:` reads a dotted path through the record, past a missing association, and
   `as:` converts it (`:string`, `:number`, `:integer`, `:date`). `method:` calls one of the
@@ -773,6 +773,8 @@ end
   adds or guesses one by name. `qb_id` and `qb_guid` send a record's linked id or GUID.
 - `each` maps a has-many, its paths relative to the row. `root: :record` reads from the record.
 - `adds` asks the run to add a record QuickBooks has none of by its name, until it's linked.
+  `adds method: :name` calls one of the operation's methods instead, for adds the record's own
+  fields can't describe: it returns an array of `{ kind:, add:, fields: }`, or nil for none.
 - The input leaves out nils.
 - Every `ref` is linked back: a `records` notification or an ending that names its path links
   the QuickBooks record to yours.
@@ -783,8 +785,8 @@ end
   an outcome replaces its parent's whole, `update:` included.
 
 Two operations that map the same way can share a `QubeRails::Mapping` subclass, declared with
-the same verbs: `mapping InvoiceMapping`. The operation can still write `input` or a handler
-itself, and call `super` for the declared one.
+the same verbs: `input InvoiceMapping`. The operation can still write an `input` method or a
+handler itself, and call `super` for the declared one.
 
 ### Starting from a page
 

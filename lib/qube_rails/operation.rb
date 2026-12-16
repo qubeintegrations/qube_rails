@@ -24,7 +24,7 @@ module QubeRails
   #
   #   run = QuickbooksDesktop::CreateInvoice.start(invoice, connection)
   #
-  # Or declare it: workflow, sends, a mapping block and on (QubeRails::Mapping).
+  # Or declare it: workflow, sends, an input block and on (QubeRails::Mapping).
   #
   # Each run is a row in qube_runs (QubeRails::Run), written before the run starts, and its
   # webhook URL is QUBE_WEBHOOK_URL/runs/<run id>, so the webhook job hands each event back to the
@@ -276,7 +276,7 @@ module QubeRails
     end
 
     # The QuickBooks operation the run sends, when the workflow takes one with its body
-    # (add_transaction's operation and params): the input is { operation:, params: mapping }.
+    # (add_transaction's operation and params): the input is { operation:, params: <the input block> }.
     #   sends "invoice.create"
     def self.sends(operation, body: "params", key: "operation")
       @sends = { operation: operation, body: body.to_sym, key: key.to_sym }
@@ -288,24 +288,24 @@ module QubeRails
       superclass.respond_to?(:sent) ? superclass.sent : nil
     end
 
-    # How the record maps to the input and back (QubeRails::Mapping): a block, which becomes this
+    # The run's input, built from the record (QubeRails::Mapping): a block, which becomes this
     # class's Mapping, or a Mapping subclass two operations share.
-    #   mapping do
+    #   input do
     #     field "txn_date", from: "issued_at", as: :date
     #   end
-    def self.mapping(klass = nil, &block)
+    def self.input(klass = nil, &block)
       if block
         remove_const(:Mapping) if const_defined?(:Mapping, false)
         klass = const_set(:Mapping, Class.new(QubeRails::Mapping))
         klass.class_eval(&block)
       end
-      @mapping = klass if klass
-      return @mapping if defined?(@mapping)
+      @input = klass if klass
+      return @input if defined?(@input)
 
-      superclass.respond_to?(:mapping) ? superclass.mapping : nil
+      superclass.respond_to?(:input) ? superclass.input : nil
     end
 
-    # What an ending does, after the mapping links its refs: link: the kind an add's TxnID is
+    # What an ending does, after the input's refs are linked: link: the kind an add's TxnID is
     # linked under (link_added), or { qb_kind:, qb_id:, edit_sequence: } read from the event's
     # paths; then update: the record's columns, each from the event's path
     # ("output.record.ref_number"), { from:, as: }, or { method: :name } given the event; then
@@ -438,11 +438,11 @@ module QubeRails
       tree
     end
 
-    # The operation's mapping (self.class.mapping) for this record and run, or nil.
+    # The operation's declared input (self.class.input) for this record and run, or nil.
     def mapped
       return @mapped if defined?(@mapped)
 
-      @mapped = self.class.mapping&.new(self)
+      @mapped = self.class.input&.new(self)
     end
 
     # One of the run's webhooks, from the webhook job, as the qube_sync gem parsed it: a
