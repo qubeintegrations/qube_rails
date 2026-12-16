@@ -1,14 +1,14 @@
 # frozen_string_literal: true
 
 module QuickbooksDesktop
-  # A declared operation: its input and handlers come from its mapping block and its endings.
+  # A declared operation: its input and handlers come from its input block and its endings.
   class SendInvoice < QubeRails::Operation
     workflow "add_transaction"
     sends "invoice.create"
     model Invoice, includes: { lines: :item }
     adds_to_quickbooks
 
-    mapping do
+    input do
       field "ref_number", from: "number"
       field "txn_date", from: "issued_at", as: :date
       field "memo", method: :memo
