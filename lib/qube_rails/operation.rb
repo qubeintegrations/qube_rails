@@ -263,7 +263,7 @@ module QubeRails
     # The workflow the operation starts, and its slug (config.operations' key), which defaults to
     # the class's name: workflow "add_transaction" in CreateInvoice is SLUG "create_invoice".
     def self.workflow(key, slug: nil)
-      const_set(:WORKFLOW, key)
+      const_set(:WORKFLOW, key.to_s)
       const_set(:SLUG, slug || name.to_s.split("::").last.gsub(/([A-Z\d]+)([A-Z][a-z])/, '\\1_\\2')
                                      .gsub(/([a-z\d])([A-Z])/, '\\1_\\2').downcase)
     end
