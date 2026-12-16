@@ -562,12 +562,12 @@ RefNumber): after a company file change a found id is kept only when it still ha
 Only current links are read; stale, missing, under-review and deleted ones aren't.
 
 ```ruby
-connection.link(customer, qb_kind: "customer", qb_id: list_id, edit_sequence: "171", name: "Riverbend Electric")
-connection.qb_id_for(customer, qb_kind: "customer")       # => "80000001-1738310400", or nil
-connection.qb_guid_for(invoice, qb_kind: "invoice")       # => "{3F2504E0-4F89-11D3-9A0C-0305E82C3301}", or nil
-connection.find_linked(list_id, qb_kind: "customer")      # => your Customer, or nil
+connection.link(customer, qb_kind: :customer, qb_id: list_id, edit_sequence: "171", name: "Riverbend Electric")
+connection.qb_id_for(customer, qb_kind: :customer)        # => "80000001-1738310400", or nil
+connection.qb_guid_for(invoice, qb_kind: :invoice)        # => "{3F2504E0-4F89-11D3-9A0C-0305E82C3301}", or nil
+connection.find_linked(list_id, qb_kind: :customer)       # => your Customer, or nil
 connection.find_linked(entity_ref_list_id)                # any family; raises if the id is in several
-connection.quickbooks_record(list_id, qb_kind: "item")    # => the row, with qb_kind, edit_sequence and name
+connection.quickbooks_record(list_id, qb_kind: :item)     # => the row, with qb_kind, edit_sequence and name
 ```
 
 A record has one id per `qb_kind` on a connection; linking it again replaces it. One contact can be
@@ -592,7 +592,7 @@ whichever isn't kept.
 ```ruby
 def input
   { query: { operation: "time_tracking.query", params: { entity_filter: { list_id: worker_list_id } } },
-    **transaction_keys(record, qb_kind: "time_tracking") }
+    **transaction_keys(record, qb_kind: :time_tracking) }
 end
 ```
 
@@ -620,10 +620,10 @@ module QuickbooksDesktop
         operation: "invoice.create",
         params: {
           # Its ListID on this connection when it's linked, otherwise its name.
-          customer_ref: quickbooks_ref(record.customer, qb_kind: "customer", name: record.customer&.name),
+          customer_ref: quickbooks_ref(record.customer, qb_kind: :customer, name: record.customer&.name),
           ref_number: record.number,
           invoice_line_add: record.lines.map { |line|
-            { item_ref: quickbooks_ref(line.item, qb_kind: "item", name: line.item&.name), amount: line.total&.to_f }
+            { item_ref: quickbooks_ref(line.item, qb_kind: :item, name: line.item&.name), amount: line.total&.to_f }
           }
         }
       })
@@ -648,7 +648,7 @@ module QuickbooksDesktop
 
       # Its TxnID, EditSequence and RefNumber, and the external_guid the run stamped the add
       # with (output.record), kept on the connection. Send no external_guid of your own.
-      link_added(event, qb_kind: "invoice")
+      link_added(event, qb_kind: :invoice)
       record.update!(status: "sent")
     end
 
@@ -722,25 +722,25 @@ of writing an `input` method and its handlers. The engine builds the input and a
 ```ruby
 module QuickbooksDesktop
   class CreateInvoice < QubeRails::Operation
-    workflow "add_transaction" # WORKFLOW, and SLUG "create_invoice" from the class's name
+    workflow :add_transaction # WORKFLOW, and SLUG "create_invoice" from the class's name
     sends "invoice.create"     # the input's operation; the input block is its params
     model Invoice, includes: { lines: :item } # how a run finds its record again
     adds_to_quickbooks
 
     input do
-      field "ref_number", from: "number"
-      field "txn_date", from: "issued_at", as: :date
-      field "memo", method: :memo
-      ref "customer_ref", to: "customer", qb_kind: "customer", name: "name", required: true
-      each "invoice_line_add", from: "lines" do
-        field "amount", from: "total", as: :number
-        field("other1") { |line| "line #{line.position}" }
-        ref "item_ref", to: "item", qb_kind: "item", name: "name"
+      field :ref_number, from: :number
+      field :txn_date, from: :issued_at, as: :date
+      field :memo, method: :memo
+      ref :customer_ref, to: :customer, qb_kind: :customer, name: :name, required: true
+      each :invoice_line_add, from: :lines do
+        field :amount, from: :total, as: :number
+        field(:other1) { |line| "line #{line.position}" }
+        ref :item_ref, to: :item, qb_kind: :item, name: :name
       end
-      adds "customer", from: "customer", add: { name: "name", email: "email" }
+      adds :customer, from: :customer, add: { name: :name, email: :email }
     end
 
-    on "added", link: "invoice", update: { ref_number: "output.record.ref_number" }, call: :mark_sent
+    on :added, link: :invoice, update: { ref_number: "output.record.ref_number" }, call: :mark_sent
 
     def self.records_for(account)
       account.invoices
@@ -759,7 +759,7 @@ end
 
 - `sends` names the QuickBooks operation, for a workflow that takes one with its body
   (`add_transaction`): the input is `{ operation:, params: }`, and the input block's paths are the
-  body's. Without `sends` they're the input's, and `within "update" do ... end` nests them.
+  body's. Without `sends` they're the input's, and `within :update do ... end` nests them.
 - `field path, from:` reads a dotted path through the record, past a missing association, and
   `as:` converts it (`:string`, `:number`, `:integer`, `:date`). `method:` calls one of the
   operation's methods instead, and a block computes it on the operation; inside an `each`, both
@@ -776,6 +776,8 @@ end
   `adds method: :name` calls one of the operation's methods instead, for adds the record's own
   fields can't describe: it returns an array of `{ kind:, add:, fields: }`, or nil for none.
 - The input leaves out nils.
+- Names, kinds and outcomes take a symbol or a string. A dotted path (`from: "contract.name"`,
+  `update: { ref_number: "output.record.ref_number" }`) stays a string.
 - Every `ref` is linked back: a `records` notification or an ending that names its path links
   the QuickBooks record to yours.
 - `on outcome` is what the ending does: `link:` the `qb_kind` an add's TxnID is linked under
@@ -859,7 +861,7 @@ A `pull_changes` run sends pages of QuickBooks records, then the ones deleted. I
 module QuickbooksDesktop
   class SyncCustomers < QubeRails::Operation
     include QubeRails::Sync
-    workflow "pull_changes"
+    workflow :pull_changes
 
     # Optional: your records of this kind under its QuickBooks name. The one no link holds (made
     # before QuBe Sync) is adopted; else a new one is built from this scope.
@@ -939,7 +941,7 @@ module QuickbooksDesktop
     # Each answered page: event.response_json["data"], event.page.
     def answered(event)
       found = Array(event.response_json["data"]).first
-      connection.link(record, qb_kind: "customer", qb_id: found["list_id"], name: found["full_name"]) if found
+      connection.link(record, qb_kind: :customer, qb_id: found["list_id"], name: found["full_name"]) if found
     end
 
     # Every page 1..N is in. Optional.
@@ -1005,7 +1007,7 @@ published. An operation's `input` can return the workflow's input method:
 ```ruby
 def input
   QubeWorkflows::AddTransaction.invoice_input(without_nils({
-    customer_ref: quickbooks_ref(record.customer, qb_kind: "customer", name: record.customer&.name),
+    customer_ref: quickbooks_ref(record.customer, qb_kind: :customer, name: record.customer&.name),
     ref_number: record.number
   }))
 end

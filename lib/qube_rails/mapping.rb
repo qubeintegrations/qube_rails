@@ -77,7 +77,7 @@ module QubeRails
       def ref(path, to:, qb_kind:, name: nil, required: false, linked: false, root: nil)
         raise ArgumentError, "QuBe Sync: #{path}: a linked ref is sent by its ListID, not a name" if linked && name
 
-        key = path.split(".").last
+        key = path.to_s.split(".").last
         owner = ->(mapping, row) { Mapping.dig(mapping.scope(row, root), to) }
         add(path, link: owner) do |mapping, row|
           record = owner.call(mapping, row)
@@ -119,7 +119,7 @@ module QubeRails
         end
         raise ArgumentError, "QuBe Sync: adds needs a kind, from: and add:, or method:" unless kind && from && add
 
-        @entries << { adds: { kind: kind, from: from, root: root, add: add, fields: fields } }
+        @entries << { adds: { kind: kind.to_s, from: from, root: root, add: add, fields: fields } }
       end
 
       private

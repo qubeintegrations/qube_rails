@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1 (unreleased)
+
+### Changed
+
+- A declared operation's names, kinds and outcomes take symbols as well as strings
+  (`workflow :add_transaction`, `field :memo`, `ref :customer_ref, to: :customer, qb_kind: :customer`,
+  `on :added, link: :invoice`), and the README's examples use symbols. Dotted paths stay strings.
+
 ## 0.5.0 (2026-12-16)
 
 ### Changed
